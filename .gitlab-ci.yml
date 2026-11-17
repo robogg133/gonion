@@ -1,0 +1,308 @@
+# GitLab CI/CD pipeline migrated from .github/workflows.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "api"
+    - if: $CI_COMMIT_TAG
+    - when: never
+
+stages:
+  - verify
+  - test
+  - heavy
+  - maintenance
+
+default:
+  image: golang:1.26.0
+  interruptible: true
+  cache:
+    key:
+      files:
+        - go.sum
+    paths:
+      - .cache/go-build/
+      - .cache/gomod/
+  before_script:
+    - export GOPATH="$CI_PROJECT_DIR/.cache/gopath"
+    - export GOMODCACHE="$CI_PROJECT_DIR/.cache/gomod"
+    - export GOCACHE="$CI_PROJECT_DIR/.cache/go-build"
+    - mkdir -p "$GOMODCACHE" "$GOCACHE"
+
+.go-base:
+  variables:
+    CGO_ENABLED: "0"
+
+# Default lane: lightweight and offline (equivalent to GitHub build job).
+build:
+  extends: .go-base
+  stage: verify
+  timeout: 25m
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+  script:
+    - |
+      gofmt -l . > /tmp/gofmt.out
+      # Never scan the C Tor reference tree for Go files.
+      grep -v '^tor-source/' /tmp/gofmt.out > /tmp/gofmt.clean || true
+      cat /tmp/gofmt.out || true
+      if [ -s /tmp/gofmt.clean ]; then
+        echo "gofmt: files need formatting:"
+        cat /tmp/gofmt.clean
+        exit 1
+      fi
+      echo "gofmt: clean"
+    - go mod verify
+    - go list -m all > /dev/null
+    - go mod tidy -diff
+    - go build ./...
+    - go build ./examples/...
+    # Local equivalent on a weak machine: `go test -short ./...`.
+    - go test -short ./... -count=1 -timeout 4m
+    - go vet ./...
+    # Short race lane: bounded; full race lives in the gated full-validation job.
+    - CGO_ENABLED=1 go test -race -short ./... -count=1 -timeout 6m
+
+# Heavy cross-OS/arch build matrix: schedule/release-tag/manual only.
+# Runs cross-builds on Linux (original workflow also performed cross-build commands).
+matrix:
+  extends: .go-base
+  stage: heavy
+  timeout: 20m
+  parallel:
+    matrix:
+      - GOOS: windows
+        GOARCH: amd64
+        MATRIX_NAME: windows/amd64
+      - GOOS: darwin
+        GOARCH: amd64
+        MATRIX_NAME: macos/amd64
+      - GOOS: linux
+        GOARCH: arm64
+        MATRIX_NAME: linux/arm64
+      - GOOS: linux
+        GOARCH: "386"
+        MATRIX_NAME: linux/386
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "api"
+    - if: $CI_COMMIT_TAG
+  script:
+    - echo "Cross-build $MATRIX_NAME"
+    - go build ./...
+    - go build ./examples/...
+
+# Small, bounded fuzz smoke on MR/push: seed corpus subset plus short timed targets.
+fuzz-smoke:
+  extends: .go-base
+  stage: test
+  timeout: 10m
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - |
+      go test ./pkg/common/ -run '^Fuzz(ParseConsensus|ParseMicrodescriptor|BridgeDescriptor)' -count=1 -timeout 3m
+      go test ./pkg/crypto/ -run '^Fuzz(ParseIdentityVSigningCert|VerifyRelayCertificates)' -count=1 -timeout 3m
+      go test ./pkg/cells/base/ -run '^Fuzz(ReadFrame|ReadCell|Netinfo)' -count=1 -timeout 3m
+    - |
+      set -e
+      run_fuzz() {
+        pkg="$1"; name="$2"
+        echo "== fuzz $name in $pkg (5s)"
+        go test "$pkg" -run '^$' -fuzz "^${name}\$" -fuzztime=5s -timeout 60s
+      }
+      run_fuzz ./pkg/common/ FuzzParseConsensus
+      run_fuzz ./pkg/cells/base/ FuzzReadFrame
+
+# Long fuzz campaign: schedule/release-tag/manual only.
+fuzz-nightly:
+  extends: .go-base
+  stage: heavy
+  timeout: 6h
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "api"
+    - if: $CI_COMMIT_TAG
+  script:
+    - |
+      set -e
+      mkdir -p fuzz-artifacts
+      run_fuzz() {
+        pkg="$1"; name="$2"
+        echo "== campaign $name in $pkg (10m)"
+        go test "$pkg" -run '^$' -fuzz "^${name}\$" -fuzztime=10m -timeout 12m || {
+          echo "fuzz finding in $name (see artifacts)"
+          cp -r "$(go env GOCACHE)/fuzz" fuzz-artifacts/ 2>/dev/null || true
+          cp -r ./testdata/fuzz fuzz-artifacts/ 2>/dev/null || true
+          return 1
+        }
+      }
+      run_fuzz ./pkg/common/ FuzzParseConsensus
+      run_fuzz ./pkg/common/ FuzzParseMicrodescriptor
+      run_fuzz ./pkg/common/ FuzzBridgeDescriptor
+      run_fuzz ./pkg/crypto/ FuzzParseIdentityVSigningCert
+      run_fuzz ./pkg/crypto/ FuzzVerifyRelayCertificates
+      run_fuzz ./pkg/cells/base/ FuzzReadFrame
+      run_fuzz ./pkg/cells/base/ FuzzReadCell
+      run_fuzz ./pkg/cells/base/ FuzzNetinfoDecode
+      run_fuzz ./pkg/cells/relay/ FuzzRelayCellCodec
+      run_fuzz ./pkg/lspec/ FuzzLspecRead
+      run_fuzz ./pkg/path/ FuzzGuardStateDecode
+      run_fuzz ./pkg/hs/crypto/ FuzzDescriptorLayers
+      run_fuzz ./pkg/hs/crypto/ FuzzHsIntroRoundTrip
+      run_fuzz ./pkg/hs/desc/ FuzzDescriptorParsers
+      run_fuzz ./pkg/hs/desc/ FuzzDescriptorDecode
+      run_fuzz ./pkg/parsers/json/ FuzzConsensusJSON
+  artifacts:
+    when: always
+    paths:
+      - fuzz-artifacts/
+    expire_in: 90 days
+
+# Release/scheduled/manual gate: full unmodified suite, full race, and bounded benchmarks.
+full-validation:
+  stage: heavy
+  timeout: 45m
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "api"
+    - if: $CI_COMMIT_TAG
+  script:
+    - CGO_ENABLED=0 go test ./... -count=1 -timeout 15m
+    - CGO_ENABLED=1 go test -race ./... -count=1 -timeout 25m
+    - CGO_ENABLED=0 go test ./... -run '^$' -bench . -benchtime=1x -count=1 -timeout 10m
+
+govulncheck:
+  stage: heavy
+  timeout: 15m
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "api"
+    - if: $CI_COMMIT_TAG
+  script:
+    - go install golang.org/x/vuln/cmd/govulncheck@latest
+    - "$(go env GOPATH)/bin/govulncheck" ./...
+
+# Chutney interoperability: schedule/manual only, controlled network.
+# Requires a Linux runner able to install packages and run a local Tor network.
+chutney:
+  stage: heavy
+  timeout: 30m
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "api"
+  variables:
+    GONION_TEST_CHUTNEY: "1"
+    CHUTNEY_DATA_DIR: /tmp/opencode/chutney-net
+  script:
+    - apt-get update
+    - apt-get install -y --no-install-recommends tor python3 git ca-certificates || apt-get install -y --no-install-recommends tor python3 git ca-certificates
+    - tor --version | tee /tmp/tor-version.txt
+    - |
+      set -e
+      rm -rf /tmp/chutney /tmp/opencode/chutney-net /tmp/chutney-artifacts
+      git clone https://gitlab.torproject.org/tpo/core/chutney.git /tmp/chutney
+      git -C /tmp/chutney checkout dbc640bf4863d4e3d6cb1ad9879b41f9f5862c4e
+      printf 'chutney ' > /tmp/chutney-version.txt
+      git -C /tmp/chutney rev-parse HEAD >> /tmp/chutney-version.txt
+    - |
+      set -e
+      mkdir -p /tmp/opencode
+      chmod +x /tmp/chutney/chutney
+      CHUTNEY_V3_AUTH_VOTING_INTERVAL_SECONDS=600 /tmp/chutney/chutney --data-dir /tmp/opencode/chutney-net init --net-from-script-path "$CI_PROJECT_DIR/internal/tests/chutney/gonion-net.py"
+      CHUTNEY_V3_AUTH_VOTING_INTERVAL_SECONDS=600 /tmp/chutney/chutney --data-dir /tmp/opencode/chutney-net bootstrap
+      # Let one consensus period pass so relay bandwidths are populated.
+      sleep 620
+    - go test ./internal/tests -run '^TestChutneyLongRunningService$' -count=1 -v -timeout 13m
+  after_script:
+    - mkdir -p /tmp/chutney-artifacts
+    - if [ -f /tmp/tor-version.txt ] && [ -f /tmp/chutney-version.txt ]; then cat /tmp/tor-version.txt /tmp/chutney-version.txt > /tmp/chutney-artifacts/versions.txt; fi
+    - cp -r /tmp/opencode/chutney-net/nodes /tmp/chutney-artifacts/ 2>/dev/null || true
+    - cp -r /tmp/chutney-artifacts "$CI_PROJECT_DIR/chutney-artifacts" 2>/dev/null || true
+  artifacts:
+    when: always
+    paths:
+      - chutney-artifacts/
+    expire_in: 90 days
+
+# --- Maintenance jobs (scheduled/manual): generate and push directory updates ---
+# These jobs require a GitLab CI/CD variable with repository write access, e.g.
+# GIT_PUSH_TOKEN (Project/Deploy Access Token with write_repository) and optionally
+# GIT_PUSH_USER. Without it, the job will generate/format and skip pushing.
+# Configure schedules in GitLab UI:
+#   - auth dirs: daily (e.g. 0 3 * * *)
+#   - fallback dirs: every 2 days (e.g. 0 0 */2 * *)
+# Use workflow rules/resource groups/protected-branch settings to avoid push conflicts/loops.
+
+.gen-push-base:
+  stage: maintenance
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "api"
+  variables:
+    GIT_AUTHOR_NAME: "gitlab-ci bot"
+    GIT_AUTHOR_EMAIL: "gitlab-ci@noreply.${CI_SERVER_HOST}"
+    GIT_COMMITTER_NAME: "gitlab-ci bot"
+    GIT_COMMITTER_EMAIL: "gitlab-ci@noreply.${CI_SERVER_HOST}"
+  before_script:
+    - export GOPATH="$CI_PROJECT_DIR/.cache/gopath"
+    - export GOMODCACHE="$CI_PROJECT_DIR/.cache/gomod"
+    - export GOCACHE="$CI_PROJECT_DIR/.cache/go-build"
+    - mkdir -p "$GOMODCACHE" "$GOCACHE"
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
+
+gen-auth-dirs:
+  extends: .gen-push-base
+  timeout: 15m
+  script:
+    - go generate ./tools/gen/auth_dir > internal/shared/auth_dirs.go
+    - gofmt -w internal/shared/auth_dirs.go
+    - |
+      set -e
+      git add internal/shared/auth_dirs.go
+      if git diff --cached --quiet; then
+        echo "No auth directory changes to commit."
+        exit 0
+      fi
+      git commit -m "chore: update directory authorities [skip ci]"
+      if [ -z "${GIT_PUSH_TOKEN:-}" ]; then
+        echo "GIT_PUSH_TOKEN is not set; skipping push."
+        exit 0
+      fi
+      git remote set-url origin "https://oauth2:${GIT_PUSH_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+      git fetch origin "$CI_COMMIT_REF_NAME"
+      git rebase "origin/$CI_COMMIT_REF_NAME"
+      git push origin "HEAD:$CI_COMMIT_REF_NAME"
+
+gen-fallback-dirs:
+  extends: .gen-push-base
+  timeout: 15m
+  script:
+    - go generate ./tools/fallback
+    - |
+      set -e
+      git add internal/shared/
+      if git diff --cached --quiet; then
+        echo "No fallback directory changes to commit."
+        exit 0
+      fi
+      git commit -m "chore: update fallback directory [skip ci]"
+      if [ -z "${GIT_PUSH_TOKEN:-}" ]; then
+        echo "GIT_PUSH_TOKEN is not set; skipping push."
+        exit 0
+      fi
+      git remote set-url origin "https://oauth2:${GIT_PUSH_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+      git fetch origin "$CI_COMMIT_REF_NAME"
+      git rebase "origin/$CI_COMMIT_REF_NAME"
+      git push origin "HEAD:$CI_COMMIT_REF_NAME"
