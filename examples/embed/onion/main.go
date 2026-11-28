@@ -32,7 +32,7 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 
-	opts := embed.DefaultOptions()
+	opts := embed.DefaultOptions(ctx)
 	var err error
 	opts.Guards, err = guardstate.New(ctx, *state)
 	if err != nil {

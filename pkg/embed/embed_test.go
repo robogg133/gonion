@@ -317,14 +317,14 @@ func (r *recordingStorage) GetConsensus() (*common.Consensus, error) {
 func TestConstructionFailClosedMatrix(t *testing.T) {
 	t.Run("missing guards outside bridge mode", func(t *testing.T) {
 		dials := 0
-		opts := DefaultOptions()
+		opts := DefaultOptions(t.Context())
 		opts.ORDialer = func(context.Context) (net.Conn, error) { dials++; return nil, errors.New("unreachable") }
 		if _, err := New(context.Background(), opts); !errors.Is(err, path.ErrGuardPersistence) || dials != 0 {
 			t.Fatalf("missing guard persistence: %v dials=%d", err, dials)
 		}
 	})
 	t.Run("cleared bootstrap dialer", func(t *testing.T) {
-		opts := DefaultOptions()
+		opts := DefaultOptions(t.Context())
 		opts.Guards = guardfixture.Manager(t)
 		opts.ORDialer = nil
 		if _, err := New(context.Background(), opts); err == nil || !strings.Contains(err.Error(), "ORDialer is required") {
@@ -340,7 +340,7 @@ func TestConstructionFailClosedMatrix(t *testing.T) {
 	t.Run("conflicting bootstrap pins", func(t *testing.T) {
 		raw, peer := net.Pipe()
 		defer peer.Close()
-		opts := DefaultOptions()
+		opts := DefaultOptions(t.Context())
 		opts.Guards = guardfixture.Manager(t)
 		opts.BootstrapIdentity = [20]byte{1}
 		_, err := NewWithConn(context.Background(), pinnedPipe{Conn: raw, id: [20]byte{2}}, opts)
@@ -366,7 +366,7 @@ func TestConstructionFailClosedMatrix(t *testing.T) {
 	t.Run("zero identity is never a wildcard", func(t *testing.T) {
 		raw, peer := net.Pipe()
 		defer peer.Close()
-		opts := DefaultOptions()
+		opts := DefaultOptions(t.Context())
 		opts.Guards = guardfixture.Manager(t)
 		opts.BootstrapIdentity = [20]byte{} // the former skip field is gone
 		if _, err := NewWithConn(context.Background(), raw, opts); err == nil || !strings.Contains(err.Error(), "identity is required") {
@@ -377,13 +377,13 @@ func TestConstructionFailClosedMatrix(t *testing.T) {
 		}
 	})
 	t.Run("negative pool limits", func(t *testing.T) {
-		opts := DefaultOptions()
+		opts := DefaultOptions(t.Context())
 		opts.Guards = guardfixture.Manager(t)
 		opts.CircuitTTL = -time.Second
 		if _, err := New(context.Background(), opts); err == nil || !strings.Contains(err.Error(), "negative circuit pool limit") {
 			t.Fatalf("negative TTL: %v", err)
 		}
-		opts = DefaultOptions()
+		opts = DefaultOptions(t.Context())
 		opts.Guards = guardfixture.Manager(t)
 		opts.MaxCircuitUses = -1
 		if _, err := New(context.Background(), opts); err == nil || !strings.Contains(err.Error(), "negative circuit pool limit") {
@@ -391,13 +391,13 @@ func TestConstructionFailClosedMatrix(t *testing.T) {
 		}
 	})
 	t.Run("storage is explicit and untouched on failure", func(t *testing.T) {
-		if DefaultOptions().Storage != nil || DefaultBridgeOptions(BridgeOptions{Identity: [20]byte{1}}).Storage != nil {
+		if DefaultOptions(t.Context()).Storage != nil || DefaultBridgeOptions(BridgeOptions{Identity: [20]byte{1}}).Storage != nil {
 			t.Fatal("a default must not select caller storage")
 		}
 		st := &recordingStorage{}
 		raw, peer := net.Pipe()
 		defer peer.Close()
-		opts := DefaultOptions()
+		opts := DefaultOptions(t.Context())
 		opts.Guards = guardfixture.Manager(t)
 		opts.Storage = st
 		if _, err := NewWithConn(context.Background(), raw, opts); err == nil || !strings.Contains(err.Error(), "identity is required") {
@@ -540,7 +540,7 @@ func TestObservabilityListenerClassesCarryNoSecrets(t *testing.T) {
 }
 
 func TestObservabilityDefaultSilentAndFailureDiagnosable(t *testing.T) {
-	if DefaultOptions().Log != nil || DefaultBridgeOptions(BridgeOptions{Identity: [20]byte{1}}).Log != nil {
+	if DefaultOptions(t.Context()).Log != nil || DefaultBridgeOptions(BridgeOptions{Identity: [20]byte{1}}).Log != nil {
 		t.Fatal("defaults must not select a log writer")
 	}
 	want := errors.New("bridge unavailable")

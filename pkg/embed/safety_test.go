@@ -15,7 +15,7 @@ import (
 )
 
 func TestDefaultsAndNoDirectFallback(t *testing.T) {
-	o := DefaultOptions()
+	o := DefaultOptions(t.Context())
 	if o.Storage != nil || o.Guards != nil || o.CircuitTTL != 10*time.Minute || o.MaxCircuitUses != 100 {
 		t.Fatal("unexpected policy defaults")
 	}
@@ -200,7 +200,7 @@ func TestPoolRequiresAuthenticatedLiveConsensus(t *testing.T) {
 func TestBootstrapRequiresIdentityBeforeIO(t *testing.T) {
 	raw, peer := net.Pipe()
 	defer peer.Close()
-	opts := DefaultOptions()
+	opts := DefaultOptions(t.Context())
 	opts.Guards = guardfixture.Manager(t)
 	if _, err := NewWithConn(context.Background(), raw, opts); err == nil || !strings.Contains(err.Error(), "identity is required") {
 		t.Fatalf("unpinned bootstrap: %v", err)
@@ -215,7 +215,7 @@ func TestBootstrapHandshakeCancellation(t *testing.T) {
 	defer peer.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	opts := DefaultOptions()
+	opts := DefaultOptions(t.Context())
 	opts.Guards = guardfixture.Manager(t)
 	opts.BootstrapIdentity = [20]byte{1}
 	_, err := NewWithConn(ctx, raw, opts)

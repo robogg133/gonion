@@ -112,18 +112,33 @@ type Options struct {
 	Log io.Writer
 }
 
+var guardManagerDataStruct atomic.Value
+
 // DefaultOptions returns the local pool defaults plus two direct TCP dialers:
 // a fallback directory connection for bootstrap and a connection to the selected
 // traffic guard. Both are ordinary visible options, so a caller that needs a
 // different policy replaces or clears them; a cleared dialer fails closed
 // instead of falling back to direct TCP. Storage stays caller-owned and embed
 // never closes it.
-func DefaultOptions() Options {
+func DefaultOptions(ctx context.Context) Options {
+	guards, err := path.NewGuardManager(ctx, path.GuardPersistence{
+		Load: func(_ context.Context) ([]byte, error) {
+			return guardManagerDataStruct.Load().([]byte), nil
+		},
+		Save: func(_ context.Context, b []byte) error {
+			guardManagerDataStruct.Store(b)
+			return nil
+		},
+	})
+	if err != nil {
+		panic(err)
+	}
 	return Options{
 		CircuitTTL:     circuitTTL,
 		MaxCircuitUses: maxCircuitUses,
 		ORDialer:       defaultORDialer,
 		GuardDialer:    defaultGuardDialer,
+		Guards:         guards,
 	}
 }
 

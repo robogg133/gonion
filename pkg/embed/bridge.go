@@ -24,7 +24,7 @@ type BridgeOptions struct {
 // DefaultBridgeOptions keeps the ordinary pool limits but removes both direct
 // dialers. A missing/failed bridge configuration always fails closed.
 func DefaultBridgeOptions(bridge BridgeOptions) Options {
-	opts := DefaultOptions()
+	opts := DefaultOptions(context.Background())
 	opts.ORDialer, opts.GuardDialer = nil, nil
 	opts.Bridge = &bridge
 	return opts

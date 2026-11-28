@@ -66,7 +66,7 @@ func (c *Client) DialContext(ctx context.Context, network, addr string) (net.Con
 	// the pool when possible.
 	const maxAttempts = 3
 	var lastErr error
-	for attempt := 0; attempt < maxAttempts; attempt++ {
+	for range maxAttempts {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}

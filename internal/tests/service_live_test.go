@@ -44,7 +44,7 @@ func TestEmbedListenOnion(t *testing.T) {
 	if os.Getenv("GONION_TEST_REFERENCE_TOR") == "1" {
 		reference = startReferenceTor(t, ctx)
 	}
-	opts := embed.DefaultOptions()
+	opts := embed.DefaultOptions(ctx)
 	opts.Guards = guardfixture.Manager(t)
 	opts.ORDialer = func(ctx context.Context) (net.Conn, error) {
 		return fallback.New(shared.Fallbacks).DialContext(ctx, true)

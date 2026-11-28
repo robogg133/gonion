@@ -331,7 +331,7 @@ func (n chutneyNetwork) newClient(t *testing.T, ctx context.Context, guardFile s
 	for i, authority := range n.authorities {
 		pins[i] = authority.v3ident
 	}
-	opts := embed.DefaultOptions()
+	opts := embed.DefaultOptions(ctx)
 	opts.Guards = guards
 	opts.Authorities = pins
 	opts.BootstrapIdentity = n.bootstrap.rsa

@@ -19,7 +19,7 @@ func Options(fingerprint, guardState string, dial func(context.Context) (net.Con
 	if err != nil || len(id) != 20 || [20]byte(id) == [20]byte{} {
 		return embed.Options{}, fmt.Errorf("provide -fingerprint with the bridge's expected Tor RSA identity (40 hex digits, not all zero)")
 	}
-	opts := embed.DefaultOptions()
+	opts := embed.DefaultOptions(context.Background())
 	opts.Guards, err = guardstate.New(context.Background(), guardState)
 	if err != nil {
 		return embed.Options{}, err

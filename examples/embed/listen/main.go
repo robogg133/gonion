@@ -27,7 +27,7 @@ func main() {
 func run(state string) error {
 	init, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
-	opts := embed.DefaultOptions()
+	opts := embed.DefaultOptions(init)
 	var err error
 
 	opts.Guards, err = guardstate.New(init, state)
