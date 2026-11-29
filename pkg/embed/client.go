@@ -123,6 +123,9 @@ var guardManagerDataStruct atomic.Value
 func DefaultOptions(ctx context.Context) Options {
 	guards, err := path.NewGuardManager(ctx, path.GuardPersistence{
 		Load: func(_ context.Context) ([]byte, error) {
+			if guardManagerDataStruct.Load() == nil {
+				return nil, nil
+			}
 			return guardManagerDataStruct.Load().([]byte), nil
 		},
 		Save: func(_ context.Context, b []byte) error {
