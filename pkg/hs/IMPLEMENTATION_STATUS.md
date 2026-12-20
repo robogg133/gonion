@@ -2,9 +2,17 @@
 
 Checkpoint: **2026-11-08**. Results below describe the tree on which they were
 produced; rerun the repository validation commands before relying on them. On
-this tree, `go test ./...`, `go vet ./...`, and `go test -race ./...` pass. The
+that tree, `go test ./...`, `go vet ./...`, and `go test -race ./...` passed. The
 2026-11-07 certificate-fixture expiry was fixed with a reference-time test seam;
 production certificate validation still uses the real clock.
+
+Current checkout (2026-12-20): the tests were reconciled with the current
+`DefaultOptions` contract (an in-memory guard manager supplied by default) and
+the ignored `.txt` storage fixtures were replaced with locally signed offline
+fixtures. Re-run `go test ./...`, `go vet ./...` and `go test -race ./...` before
+relying on this tree; see the validation section in
+[`../../BENCHMARKS.md`](../../BENCHMARKS.md) for the recorded results. A
+historical pass must not be read as validation of the current tree.
 
 Gonion is experimental. Successful interoperability tests are **not** a security
 audit, proof of anonymity, censorship resistance, or complete Tor compatibility.
@@ -126,14 +134,16 @@ CI. The reference-peer variant needs a C Tor binary on PATH.
 
 ## Remaining work, in priority order
 
-1. **Path-bias accounting limits, and independent review of the guard batches.**
-   Guard-scoped path-bias construction/usage accounting now implements the §7.3
-   scaling and §7.4 rate tiers with C Tor’s strict comparisons and open-circuit
-   accounting. The §7.2 END-echo usage-failure probe and `pb_dropguards=1`
-   remain explicitly unsupported and fail closed. An independent read-only
-   review found no trust-manufacture or identity/path bypass; its one P1 sampling
-   wedge was fixed with a regression test. An external human security audit is
-   still required before any anonymity claim.
+1. **Path-bias accounting review and interoperability.** Guard-scoped
+   path-bias construction/usage accounting implements the §7.2 END-echo
+   usage-failure probe, §7.3 scaling, §7.4 rate tiers and `pb_dropguards=1`
+   with C Tor’s strict comparisons and open-circuit accounting. These flows have
+   offline tests but no current C Tor interoperability evidence. An independent
+   read-only review found no trust-manufacture or identity/path bypass; its one
+   P1 sampling wedge was fixed with a regression test. An external human
+   security audit is still required before any anonymity claim. Default clients
+   should replace the in-memory `DefaultOptions` guard with durable caller-owned
+   persistence.
 2. **Long-running resilience.** Directory refresh reconnects after its
    bootstrap/bridge channel dies (`StartConsensusRecovery`, fail-closed without a
    redial policy). Offline SRV/period rollover, changed-HSDir republish,
@@ -149,8 +159,9 @@ CI. The reference-peer variant needs a C Tor binary on PATH.
 4. **Coverage and audit.** Fixed modern CERTS-chain negative fixtures, broader
    parser fuzzing, sustained-throughput stream profiling and current
    C Tor/Chutney interoperability remain open. Benchmark and fuzz-smoke harnesses
-   now exist and baselines are recorded in `docs/BENCHMARKS.md`; no independent
-   security audit has been completed.
+   now exist and current baselines are recorded in the repository-root
+   [`BENCHMARKS.md`](../../BENCHMARKS.md); no independent security audit has
+   been completed.
 5. **Unsupported features.** Normal (`ns`) server-descriptor hydration,
    bridge-aware persistent guard state instances (bridge mode stays one pinned
    bridge outside the guard manager) and directory-purpose one-hop guard state,

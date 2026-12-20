@@ -63,9 +63,13 @@ type Client struct {
 // Options configures a Client.
 type Options struct {
 	Storage storage.Storage
-	// Guards is a caller-created persistent public-default manager, shared by
-	// all public traffic purposes. Required outside pinned bridge mode.
-	// Construct it with path.NewGuardManager and caller-owned durable callbacks.
+	// Guards is the public-default manager shared by all public traffic
+	// purposes. Outside pinned bridge mode a non-nil manager is required;
+	// DefaultOptions supplies an in-memory one for convenience, but it is
+	// highly recommended to replace it with a caller-created
+	// path.NewGuardManager using durable Load/Save callbacks. The default
+	// state is process-wide and is lost on restart, which weakens the guard
+	// persistence and path-bias guarantees described in the embedding guide.
 	Guards *path.GuardManager
 	// Bridge, when non-nil, overrides BOTH dialers with a pinned fixed bridge.
 	// There is no public-relay fallback, even when using DefaultOptions.
@@ -114,12 +118,23 @@ type Options struct {
 
 var guardManagerDataStruct atomic.Value
 
-// DefaultOptions returns the local pool defaults plus two direct TCP dialers:
-// a fallback directory connection for bootstrap and a connection to the selected
-// traffic guard. Both are ordinary visible options, so a caller that needs a
-// different policy replaces or clears them; a cleared dialer fails closed
-// instead of falling back to direct TCP. Storage stays caller-owned and embed
-// never closes it.
+// DefaultOptions returns the local pool defaults, two direct TCP dialers (a
+// fallback directory connection for bootstrap and a connection to the selected
+// traffic guard), and an in-memory public guard manager. The dialers are
+// ordinary visible options: a caller that needs a different policy replaces or
+// clears them, and a cleared dialer fails closed instead of falling back to
+// direct TCP. Storage stays caller-owned and embed never closes it.
+//
+// It is highly recommended to replace Options.Guards with a caller-created
+// path.NewGuardManager whose Load/Save callbacks use durable, caller-owned
+// storage. The default manager keeps its snapshot in a package-level
+// atomic.Value: it is shared by every client created from DefaultOptions in
+// the same process and does not survive a restart. That is acceptable only for
+// short-lived experiments. Production-oriented use needs durable guard
+// persistence so that guard identity and path-bias accounting survive
+// restarts and are not shared between independent clients. Outside pinned
+// bridge mode, clearing Guards instead of replacing it fails closed with
+// path.ErrGuardPersistence.
 func DefaultOptions(ctx context.Context) Options {
 	guards, err := path.NewGuardManager(ctx, path.GuardPersistence{
 		Load: func(_ context.Context) ([]byte, error) {

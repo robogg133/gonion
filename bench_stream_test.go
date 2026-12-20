@@ -14,7 +14,8 @@ import (
 // O6.1 root benchmarks: cell/relay encode-decode, stream copy, and controlled
 // end-to-end workloads. All are offline unless noted; no public relay is used.
 // Live-network Dial/throughput workloads are gated on GONION_NETWORK_TESTS=1
-// and skip in the default suite (see docs/BENCHMARKS.md for procedure).
+// and skip in the default suite (see BENCHMARKS.md at the repository root for
+// procedure).
 
 func benchCoderPair(b *testing.B) (*relay.RelayCellCoder, *relay.RelayCellCoder) {
 	b.Helper()

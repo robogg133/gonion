@@ -16,8 +16,14 @@ import (
 
 func TestDefaultsAndNoDirectFallback(t *testing.T) {
 	o := DefaultOptions(t.Context())
-	if o.Storage != nil || o.Guards != nil || o.CircuitTTL != 10*time.Minute || o.MaxCircuitUses != 100 {
+	if o.Storage != nil || o.CircuitTTL != 10*time.Minute || o.MaxCircuitUses != 100 {
 		t.Fatal("unexpected policy defaults")
+	}
+	// DefaultOptions supplies an in-process guard manager. Callers are
+	// encouraged to replace it with a durable, caller-owned manager; clearing
+	// it entirely must still fail closed.
+	if o.Guards == nil {
+		t.Fatal("default guard manager must be supplied in the options")
 	}
 	// The direct-TCP bootstrap and guard dialers are ordinary visible options,
 	// not a fallback the library reinstates after a caller clears one.

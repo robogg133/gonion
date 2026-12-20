@@ -3,22 +3,24 @@
 Experimental pure-Go Tor client and onion-v3 service. No local SOCKS proxy,
 listening socket or external Tor daemon is required by the implementation.
 **Do not use it as an anonymity boundary:** the implementation is experimental
-and unreviewed. Persistent public guard state and guard-scoped path-bias
-accounting are mandatory, caller-owned requirements described below; two
-documented path-bias shortcuts remain (see the `shortcut:` comments and the
+and unreviewed. Durable public guard state and guard-scoped path-bias accounting
+are required for production-oriented use; `DefaultOptions()` supplies an
+in-memory guard manager for short-lived experiments only. See the
 [implementation status](../hs/IMPLEMENTATION_STATUS.md), including real
-interoperability results and remaining limitations).
+interoperability results and remaining limitations.
 
 ## Defaults and caller-owned policy
 
 `DefaultOptions()` sets a 10-minute circuit reuse lifetime and 100 successful
 streams per circuit, and supplies two **direct TCP** dialers: a fallback
 directory connection for bootstrap and a connection to the selected traffic
-guard. Zero option values use the pool defaults; negative limits are rejected.
-The pool limits are local pooling policies, not Tor's guard/dirtiness algorithm;
-guard identity and its persistent state are the caller's responsibility through
-`Options.Guards`.
-`Storage`, identity and listener policy are never chosen implicitly.
+guard. It also supplies an in-memory `path.GuardManager` so a client can be
+created without extra setup. Zero option values use the pool defaults; negative
+limits are rejected. The pool limits are local pooling policies, not Tor's
+guard/dirtiness algorithm. It is **highly recommended to replace
+`Options.Guards`** with a caller-created manager using durable storage; see
+[Persistent public guard state](#persistent-public-guard-state). `Storage`,
+identity and listener policy are never chosen implicitly.
 
 - `ORDialer(ctx)` opens **only the bootstrap connection** and must honor ctx.
 - `BootstrapIdentity` is its expected 20-byte RSA relay fingerprint. It is
@@ -45,8 +47,9 @@ guard identity and its persistent state are the caller's responsibility through
   those pins. Relay CERTS and bridge/bootstrap identity checks are separate and
   are never relaxed by this override.
 
-Outside bridge mode, `Options.Guards` is also mandatory
-(see [Persistent public guard state](#persistent-public-guard-state)).
+Outside bridge mode, `Options.Guards` must be non-nil; `DefaultOptions()`
+provides an in-memory manager, but a durable caller-owned manager is highly
+recommended (see [Persistent public guard state](#persistent-public-guard-state)).
 
 `New(ctx, opts)` dials and bootstraps. `NewWithConn(ctx, conn, opts)` takes ownership
 of an existing OR connection, including closing it on error; the same identity
@@ -56,10 +59,11 @@ initialization, not the lifetime of successfully returned objects.
 **Migration:** raw OR/custom transport callers must supply `BootstrapIdentity`;
 callers that only supplied `ORDialer` no longer need to add `GuardDialer` for
 direct traffic, because `DefaultOptions()` now supplies one; they must still
-clear it when the client must not reach a guard directly, and they must supply
-`Options.Guards` unless the client uses `Bridge`. The fallback dialer carries its
-selected relay's pin automatically. Do not replace identity validation with an
-insecure TLS setting.
+clear it when the client must not reach a guard directly. `DefaultOptions()` also
+supplies a guard manager, but callers should replace it with a durable one
+unless the client uses `Bridge`; clearing `Options.Guards` outside bridge mode
+fails closed. The fallback dialer carries its selected relay's pin
+automatically. Do not replace identity validation with an insecure TLS setting.
 
 **Security-required migration (E4.1):** the former `IgnoreRelayCheck`,
 `ORConnectionSkipRelayFingerprintCheck` and
@@ -92,7 +96,14 @@ code.
 
 Guard identity persists across restarts by design: resampling a new guard
 whenever one fails would make every failure cheap to attack. Outside bridge
-mode, therefore, construction fail-closes without `Options.Guards`:
+mode, therefore, construction fails closed when `Options.Guards` is cleared.
+
+`DefaultOptions()` supplies a `*path.GuardManager` whose `Load`/`Save` callbacks
+use a package-level `atomic.Value`. That keeps the examples and short-lived
+experiments simple, but the snapshot is shared by every default client in the
+same process and is lost on restart. **It is highly recommended to replace it**
+with a caller-created manager using durable storage before relying on guard
+persistence or path-bias accounting:
 
 - `Guards` is a caller-created `*path.GuardManager` (`path.NewGuardManager`,
   `path.GuardPersistence{Load, Save}`) shared by every public traffic purpose of

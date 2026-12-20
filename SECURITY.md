@@ -25,10 +25,14 @@ Fixes are tracked with a public security note when a stable release notes entry 
   quorum, descriptor digest or blinded-identity derivation have the highest priority.
 - **Guard state (`path.GuardManager`) persistence is caller-owned.** A failed save
   poisons the manager by design; reports must account for that contract.
-- **Path-bias counters are deliberately conservative** where the §7.2 END-echo probe
-  is not implemented. §7.3 scaling and §7.4 rate tiers are implemented; the probe
-  and `pb_dropguards=1` remain explicitly unsupported and fail closed. See the
-  `shortcut:` comments and `pkg/hs/IMPLEMENTATION_STATUS.md`.
+  `DefaultOptions()` supplies an in-memory manager for convenience; its snapshot
+  is shared process-wide and lost on restart. Replacing it with a durable,
+  caller-owned manager is highly recommended. Clearing `Options.Guards` outside
+  bridge mode fails closed.
+- **Path-bias counters include the §7.2 END-echo probe.** §7.3 scaling, §7.4 rate
+  tiers and `pb_dropguards=1` are implemented with offline tests. Current C Tor
+  interoperability and independent review of these flows remain open; see
+  `pkg/hs/IMPLEMENTATION_STATUS.md`.
 - Out-of-scope features (IPv6 exits, multi-bridge selection, authorized onion
   services, congestion-control/PoW negotiation, multi-port routing, full ns
   hydration) fail closed by design and are not attack surface work requests.

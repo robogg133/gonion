@@ -318,9 +318,19 @@ func TestConstructionFailClosedMatrix(t *testing.T) {
 	t.Run("missing guards outside bridge mode", func(t *testing.T) {
 		dials := 0
 		opts := DefaultOptions(t.Context())
+		// DefaultOptions supplies an in-memory manager for convenience.
+		// Clear it explicitly to exercise the fail-closed contract for a
+		// caller that provides neither a manager nor a pinned bridge.
+		opts.Guards = nil
 		opts.ORDialer = func(context.Context) (net.Conn, error) { dials++; return nil, errors.New("unreachable") }
 		if _, err := New(context.Background(), opts); !errors.Is(err, path.ErrGuardPersistence) || dials != 0 {
 			t.Fatalf("missing guard persistence: %v dials=%d", err, dials)
+		}
+	})
+	t.Run("default supplies a distinct guard manager handle", func(t *testing.T) {
+		first, second := DefaultOptions(t.Context()), DefaultOptions(t.Context())
+		if first.Guards == nil || second.Guards == nil || first.Guards == second.Guards {
+			t.Fatal("DefaultOptions must supply distinct manager handles")
 		}
 	})
 	t.Run("cleared bootstrap dialer", func(t *testing.T) {
