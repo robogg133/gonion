@@ -41,9 +41,6 @@ type Conn struct {
 	relayEd   [32]byte
 	consensus *common.Consensus
 
-	userDataPipeWriter *io.PipeWriter
-	userDataPipeReader *io.PipeReader
-
 	mu        sync.RWMutex
 	publishMu sync.Mutex
 
@@ -64,9 +61,6 @@ type Conn struct {
 	circuitIDs  map[uint32]struct{}
 	circIDRand  io.Reader
 	maxCircuits int
-
-	guardID uint32
-	exitID  uint32
 
 	cellBodyLen int
 
@@ -435,7 +429,7 @@ func (conn *Conn) allocCircID() (uint32, error) {
 		// always expose 4 or 5 here.
 		version = 4
 	}
-	for attempt := 0; attempt < shared.CIRCUIT_ID_MAX_RETRIES; attempt++ {
+	for range shared.CIRCUIT_ID_MAX_RETRIES {
 		id, err := shared.RandomCircID(source, version)
 		if err != nil {
 			if conn.ctx != nil {
