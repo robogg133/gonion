@@ -15,6 +15,9 @@ func (c *Conn) readLoop() {
 	for {
 		frame, err := cells.ReadFrame(c.socket, c.ProtcolVersion)
 		if err != nil {
+			if c.ctx.Err() != nil {
+				return
+			}
 			log.Error().Err(err).Msg("read cell header failed")
 			c.fail(fail(c.ctx, ErrIO, "connection read failed", err))
 			return
