@@ -23,7 +23,8 @@ const (
 )
 
 const (
-	STREAM_BUFFER_SIZE            = 256 << 10
+	STREAM_BUFFER_MAX_SIZE        = 500 * relay.RELAY_BODY_LEN
+	STREAM_BUFFER_SIZE            = 50 * relay.RELAY_BODY_LEN
 	STREAM_SENDME_AMMOUNT_TRIGGER = 10 * relay.RELAY_BODY_LEN
 )
 
@@ -63,11 +64,17 @@ func (c *Circuit) newStream(id uint16, target string, hopDest int) *Stream {
 	log := logger(c.Ctx).With().Str("component", "stream").Uint16("stream_id", id).Int("hop", hopDest).Logger()
 	ctx, cancel := context.WithCancelCause(withLogger(c.Ctx, log))
 	s := &Stream{
-		ID: id, circuit: c, myHopDestination: hopDest, addr: shared.NewAddr("tcp", target),
-		InboundControl: make(chan relay.Cell, maxStreamControlCells), outbound: make(chan RelayOut, maxStreamOutboundCells),
-		Ctx: ctx, ctxCancel: cancel, receiveSendMe: make(chan struct{}, 1),
-		SendWindow: window.NewWindow(500, 50), ReceiveWindow: window.NewWindow(500, 50),
-		State: STREAM_OPENING, buffer: ringbuffer.New(STREAM_BUFFER_SIZE), readReady: make(chan struct{}, 1),
+		ID:               id,
+		circuit:          c,
+		myHopDestination: hopDest,
+		addr:             shared.NewAddr("tcp", target),
+		InboundControl:   make(chan relay.Cell, maxStreamControlCells),
+		outbound:         make(chan RelayOut, maxStreamOutboundCells),
+		Ctx:              ctx, ctxCancel: cancel,
+		receiveSendMe: make(chan struct{}, 1),
+		SendWindow:    window.NewWindow(500, 50), ReceiveWindow: window.NewWindow(500, 50),
+		State:  STREAM_OPENING,
+		buffer: ringbuffer.New(STREAM_BUFFER_SIZE), readReady: make(chan struct{}, 1),
 	}
 	s.Reader = &readCloserWrapper{buff: s.buffer, stream: s}
 	c.streams.Set(id, s)
@@ -217,6 +224,8 @@ func (s *Stream) sendController() {
 	}
 }
 
+// Write writes a DATA_CELL if the given buffer is > 498 bytes it will separate in multiples data cell.
+// Avoid using multiple small writes, because every write will be a new data_cell with padding
 func (s *Stream) Write(b []byte) (int, error) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
@@ -343,6 +352,10 @@ func (s *Stream) writeDataCell(cell *relay.DataCell) error {
 		return Public(ErrProtocolViolation, "stream receive window exceeded")
 	}
 	s.ReceiveWindow.Subtract(1)
+
+	if s.buffer.Free() < len(cell.Payload) && s.buffer.Capacity() < STREAM_BUFFER_MAX_SIZE {
+		s.buffer.Grow(STREAM_BUFFER_SIZE)
+	}
 	if _, err := s.buffer.Write(cell.Payload); err != nil {
 		return err
 	}
