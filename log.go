@@ -17,7 +17,7 @@ func newLogger(out io.Writer, debug bool) zerolog.Logger {
 
 	if debug {
 		return zerolog.New(zerolog.ConsoleWriter{Out: os.Stderr}).
-			Level(zerolog.DebugLevel).
+			Level(zerolog.TraceLevel).
 			With().
 			Timestamp().
 			Logger()
