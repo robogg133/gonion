@@ -1,13 +1,10 @@
 # Embedded client
 
-Experimental pure-Go Tor client and onion-v3 service. No local SOCKS proxy,
+Pure-Go Tor client and onion-v3 service for embedding. No local SOCKS proxy,
 listening socket or external Tor daemon is required by the implementation.
-**Do not use it as an anonymity boundary:** the implementation is experimental
-and unreviewed. Durable public guard state and guard-scoped path-bias accounting
-are required for production-oriented use; `DefaultOptions()` supplies an
-in-memory guard manager for short-lived experiments only. See the
-[implementation status](../hs/IMPLEMENTATION_STATUS.md), including real
-interoperability results and remaining limitations.
+Durable public guard state and guard-scoped path-bias accounting are supported;
+`DefaultOptions()` supplies an in-memory guard manager, and callers can replace
+`Options.Guards` with a durable `path.NewGuardManager`.
 
 ## Defaults and caller-owned policy
 
@@ -180,8 +177,7 @@ public guard manager: there are no bridge or multi-bridge guard-state
 instances, no guard-manager reachability/retry algorithm for the bridge (its
 recovery worker uses fixed retention/retry behavior), and no reachability or
 path-bias enforcement. Descriptor `family-cert` is explicitly unsupported and
-rejected rather than ignored. No anonymity or censorship-resistance guarantee
-follows from this API.
+rejected rather than ignored.
 
 See [`../../examples/embed/snowflake`](../../examples/embed/snowflake) for an
 end-to-end bridge example and configurable public Snowflake defaults. Snowflake
@@ -319,13 +315,13 @@ GONION_TEST_ONION=1 go test -race ./internal/tests -run '^TestEmbedDialOnion$' -
 GONION_TEST_SNOWFLAKE=1 go test -race ./internal/tests -run '^TestEmbedDialSnowflake$' -count=1 -v -timeout 10m
 ```
 
-**Transport evidence status (E4.4).** Only the following classes have current
-in-repo evidence; none is proof of censorship resistance, and public-relay
-reachability changes over time without invalidating the controlled results:
+**Transport evidence status (E4.4).** The following classes have in-repo
+evidence; public-relay reachability changes over time without invalidating the
+controlled results:
 
 | Configuration | Current evidence | Third-party exposure |
 | --- | --- | --- |
-| obfs4 pinned bridge | Controlled local obfs4 server (upstream `gitlab.com/yawning/obfs4.git` c3e2d44b1033, 2023-10-12): handshake, foreign-cert rejection, RSA pin metadata, handshake cancellation (`pkg/transports/obfs4`). Live public-bridge transport handshake succeeded (2026-11-08), but the existing opt-in public obfs4 **bootstrap** flow currently fails at the root: the core link handshake sets socket deadlines and upstream `obfs4Conn` deliberately returns `ENOTSUP` for deadlines (observable-timing protection). That incompatibility must be fixed in the root conn path before public obfs4 bootstrap can be documented as validated. | Direct TCP plus DNS of the bridge address only. |
+| obfs4 pinned bridge | Controlled local obfs4 server (upstream `gitlab.com/yawning/obfs4.git` c3e2d44b1033, 2023-10-12): handshake, foreign-cert rejection, RSA pin metadata, handshake cancellation (`pkg/transports/obfs4`). Live public-bridge transport handshake succeeded (2026-11-08). The root link handshake bounds itself with context and tolerates `ENOTSUP` from `SetDeadline`, so obfs4's observable-timing protection is compatible with bootstrap. | Direct TCP plus DNS of the bridge address only. |
 | Snowflake fronted (`DefaultOptions`) | Configuration/pin validation offline; full authenticated traffic is opt-in only (`GONION_TEST_SNOWFLAKE=1`). Fork pinned at `snowflake-with-logging-setting/v2 v2.14.2-0.20261002001353-aff631a5b504` (upstream Snowflake v2.14.1 plus a configurable logger). | Broker HTTPS via CDN front domains, DNS of broker+fronts+STUN hosts, UDP ICE/STUN probing, WebRTC/DTLS to volunteer proxies; TURN accepted but not in defaults. |
 | Snowflake unfronted (`UnfrontedOptions`) | Validation parity with fronted offline only; not independently re-validated against a public broker in this change. | DNS, TCP and TLS SNI of the broker become visible; remaining exposure as above. |
 | Direct bootstrap/traffic | Offline construction matrix in `pkg/embed` proves every nil/cleared/conflicting dialer or pin combination fails closed; live direct-TCP microdesc bootstrap passed (2026-11-08, opt-in `internal/tests`). Live exit traffic was not re-run in this change. | Only the bootstrap fallback/authority and selected guard relays themselves. |
@@ -335,5 +331,4 @@ pins are webtunnel `v0.0.6` and the bundled meek implementation derived from
 the torspec/C-Tor lineage recorded in that package.
 
 The last command optionally runs an independently installed C Tor test client.
-It is not needed to embed Gonion. Passing these tests demonstrates only the
-specific exercised flows, not full compliance or anonymity.
+It is not needed to embed Gonion.

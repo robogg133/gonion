@@ -174,7 +174,7 @@ func BenchmarkRunningValuesCheckDigestRecognized(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		// Each iteration uses a fresh hop so CheckDigest starts from the
 		// known seed state; construction time is reported with the check
-		// to make the work per iteration explicit (see BENCHMARKS.md).
+		// to make the work per iteration explicit.
 		fresh, err := NewRunningValues(key, seed)
 		if err != nil {
 			b.Fatal(err)

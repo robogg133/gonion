@@ -14,15 +14,6 @@ SHA-256 appears in type 5. The relay's authenticated RSA identity is
 `D2DB1E509E40B611B6FC6491B4927260AEA24164`, matching the chutney authority
 fingerprint.
 
-Extraction command:
-
-```sh
-cd /tmp/scratchpad/capture && go run . 127.0.0.1:5100
-```
-
-The capture program source is outside the repository (`/tmp/scratchpad/capture`);
-it was not added to Gonion and is not part of the test binary.
-
 SHA-256:
 
 - `cert2.der`: `260c58816f6b62f80faf454eb8d0cdff6d894aacaa34589555ccef5ad517ff5e`

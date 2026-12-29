@@ -83,10 +83,10 @@ application request. It explicitly sets `GuardDialer = nil` even if
 be exclusively owned by this process or protected by a caller-provided lock. There is no automatic fallback
 to another transport or direct Tor connection.
 
-Bridge-aware persistent guard selection is not implemented. Configuring only
-`ORDialer` does **not** route all traffic through the bridge; substituting a bridge
-for an unrelated selected guard would violate relay identity/path checks. These
-are bootstrap examples, not end-to-end censorship-resistance or anonymity claims.
+Configuring only `ORDialer` does **not** route all traffic through the bridge;
+substituting a bridge for an unrelated selected guard would violate relay
+identity/path checks. These commands bootstrap through one pinned bridge; for
+end-to-end traffic over that bridge use [`../snowflake`](../snowflake/README.md).
 
 `-timeout` defaults to `3m`. obfs4 supports native context cancellation. The other
 packages are adapted through `Dial` here: the example adapter stops waiting

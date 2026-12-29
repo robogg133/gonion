@@ -30,7 +30,6 @@ public authority list does not accept them. No production verification path is
 replaced or relaxed.
 
 Source: Tor Project, https://gitlab.torproject.org/tpo/core/tor
-Local reference mirror: `ssh://git@git.servidordomal.lol/robogg133/tor.git`.
 
 The fixtures are distributed under the Tor Project's BSD-3-Clause license; see
 [`../../hs/desc/testdata/TOR-LICENSE`](../../hs/desc/testdata/TOR-LICENSE).

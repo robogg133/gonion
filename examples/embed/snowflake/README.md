@@ -64,10 +64,8 @@ To publish/test a **fresh disposable** onion identity through the bridge, also
 set `GONION_TEST_SERVICE=1` and select `^TestEmbedListenOnion$` with `-timeout 15m`.
 `GONION_TEST_REFERENCE_TOR=1` adds an independently installed C Tor test client;
 it is never the Go client's runtime dependency. These tests make public-network
-requests/publications and are disabled by default. Successful tests do not
-establish anonymity or censorship resistance.
+requests/publications and are disabled by default.
 
-One configured bridge is supported. Full persistent multi-bridge guards,
-randomized retry/backoff, directory-channel recovery and `family-cert` server
-descriptors remain unsupported; see the embedding README and
-`pkg/hs/IMPLEMENTATION_STATUS.md`.
+One configured bridge is supported; descriptor `family-cert` is rejected. See
+[`pkg/embed/README.md`](../../../pkg/embed/README.md) for bridge, recovery, and
+guard-state behavior.

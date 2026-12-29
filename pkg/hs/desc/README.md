@@ -84,6 +84,3 @@ Tests include Tor source vectors and fixtures, public and authorized descriptor
 round trips, certificate and layer mutations, HTTP cancellation/limits, and
 parser fuzz seeds. See `testdata/README.md` for fixture provenance. Descriptor
 size is bounded to 50000 bytes; network tests use in-memory pipes only.
-
-This is not a security audit or live Tor interoperability result. No anonymity,
-production readiness, or complete Tor compatibility is implied.

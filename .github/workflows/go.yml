@@ -45,12 +45,10 @@ jobs:
     - name: Verify gofmt
       run: |
         gofmt -l . > /tmp/gofmt.out
-        # Never scan the C Tor reference tree for Go files.
-        grep -v '^tor-source/' /tmp/gofmt.out > /tmp/gofmt.clean || true
         cat /tmp/gofmt.out || true
-        if [ -s /tmp/gofmt.clean ]; then
+        if [ -s /tmp/gofmt.out ]; then
           echo "gofmt: files need formatting:"
-          cat /tmp/gofmt.clean
+          cat /tmp/gofmt.out
           exit 1
         fi
         echo "gofmt: clean"

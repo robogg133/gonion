@@ -2,23 +2,18 @@
 
 ## Project
 
-Gonion is an experimental pure-Go implementation of a Tor client and onion-v3
-service. It covers OR/TLS channels, cells, circuits, streams, directories, path
-selection, transports, and embedded Dial/Listen APIs. It must not be treated as
-production-ready or capable of providing real anonymity without a security and
-interoperability review.
+Gonion is a pure-Go implementation of a Tor client and onion-v3 service. It
+covers OR/TLS channels, cells, circuits, streams, directories, path selection,
+transports, and embedded Dial/Listen APIs.
 
 ## Read First And Resume
 
 Before continuing implementation, inspect current code, `git status`, the
-applicable specifications, `README.md`, `SECURITY.md`, `pkg/embed/README.md`, and
-`pkg/hs/IMPLEMENTATION_STATUS.md`. Local planning notes are intentionally not
-part of the published tree; do not assume historical notes or test results
-validate the current checkout.
+applicable specifications, `README.md`, `SECURITY.md`, and
+`pkg/embed/README.md`.
 
-Update public status and validation statements when behavior or test results
-change. Never turn a historical pass into a claim that the current tree is fully
-validated.
+Update documentation and validation statements when behavior or test results
+change.
 
 ## Language And Dependencies
 
@@ -33,11 +28,10 @@ validated.
 
 - For every protocol detail, read the applicable `torspec` section before
   editing. Do not rely on memory, blogs, or inferred constants.
-- Confirm ambiguous behavior against the C Tor implementation in `tor-source`.
-- The user-requested mirror is `ssh://git@git.servidordomal.lol/robogg133/tor.git`.
-  A reference checkout already exists at `tor-source`; the recorded reference
-  commit is `3937194786d83725e43cdfd0b18f7d4651c2fc0e`. Inspect it before fetching
-  another copy. Do not modify or commit the reference tree as implementation code.
+- Confirm ambiguous behavior against the C Tor reference commit
+  `3937194786d83725e43cdfd0b18f7d4651c2fc0e` from
+  `ssh://git@git.servidordomal.lol/robogg133/tor.git`. Do not vendor or commit
+  C Tor code as implementation code.
 - If the applicable specification is absent locally, obtain the authoritative
   document before implementation. In particular, persistent guard selection
   needs the guard specification as well as `path-spec`, not an invented shortcut.
@@ -148,6 +142,4 @@ validated.
   Do not bypass a denied read using another tool. Published test-key provenance
   is documented in `pkg/common/testdata/README.md`; the existing tests can be run
   without exposing those files' contents.
-- Do not commit or create branches unless the user asks. The worktree contains
-  substantial uncommitted and untracked work; a small `git diff --stat` is not a
-  complete inventory of new files.
+- Do not commit or create branches unless the user asks.

@@ -14,8 +14,7 @@ import (
 // O6.1 root benchmarks: cell/relay encode-decode, stream copy, and controlled
 // end-to-end workloads. All are offline unless noted; no public relay is used.
 // Live-network Dial/throughput workloads are gated on GONION_NETWORK_TESTS=1
-// and skip in the default suite (see BENCHMARKS.md at the repository root for
-// procedure).
+// and skip in the default suite.
 
 func benchCoderPair(b *testing.B) (*relay.RelayCellCoder, *relay.RelayCellCoder) {
 	b.Helper()
@@ -269,7 +268,7 @@ func BenchmarkManyStreamsSetup(b *testing.B) {
 
 // Controlled consensus-refresh workload (offline): full parse + hydration of
 // the small fixture consensus is the entire refresh cost in this repo; live
-// Dial+consensus refresh over a real guard is opt-in (see BENCHMARKS.md).
+// Dial+consensus refresh over a real guard is opt-in.
 func BenchmarkConsensusRefresh(b *testing.B) {
 	// Reproducible offline refresh is measured in pkg/common benchmarks.
 	b.Skip("use pkg/common BenchmarkParseConsensus/BenchmarkOwnAuthenticatedHydration for the offline refresh workload")

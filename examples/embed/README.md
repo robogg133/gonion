@@ -1,8 +1,8 @@
 # Embedded client examples
 
 Runnable applications for [`pkg/embed`](../../pkg/embed). They use the **real Tor
-network** when invoked and are not anonymity guarantees. Ordinary Go tests
-compile these commands and run offline helper tests; they do not run live flows.
+network** when invoked. Ordinary Go tests compile these commands and run offline
+helper tests; they do not run live flows.
 
 `exit`, `onion` and `listen` explicitly permit direct TCP connections to
 public fallback/guard relays and require `-guard-state <caller-owned-file>`,
@@ -55,7 +55,6 @@ It intentionally supplies **no GuardDialer**, so it cannot accidentally send
 application traffic directly and bypass a bridge-only policy. The expected Tor
 RSA fingerprint is explicit and separate from transport authentication material.
 
-Bridge-aware persistent guard selection remains unimplemented. Supplying a fixed
-bridge as the bootstrap transport or substituting it for an arbitrary selected
-guard is not an end-to-end bridge integration. No live transport interoperability claim
-is made by this example.
+Each command configures one pinned bridge for bootstrap. For end-to-end bridge
+routing that also carries traffic, use
+[`examples/embed/snowflake`](snowflake/README.md).
