@@ -8,7 +8,7 @@ or `-transport` flag. Run from the repository root:
 go run ./examples/embed/transport/obfs4 -h
 ```
 
-Every invocation requires `-fingerprint` and `-guard-state`: the expected Tor bridge RSA identity and a caller-owned public guard-state file,
+Every invocation requires `-fingerprint`: the expected Tor bridge RSA identity,
 exactly 40 hexadecimal digits (not all zero). Obtain it and the transport
 parameters from your bridge provider. A transport certificate, a front domain,
 or a broker URL does not replace the Tor identity check. Values below are
@@ -19,7 +19,7 @@ placeholders, not working bridges; the example does not discover bridge secrets.
 ```sh
 go run ./examples/embed/transport/obfs4 \
   -addr "$BRIDGE_ADDR" -nodeid "$OBFS4_NODE_ID" -cert "$OBFS4_CERT" \
-  -iatmode 0 -fingerprint "$BRIDGE_RSA_FINGERPRINT" -guard-state ./guards.json
+  -iatmode 0 -fingerprint "$BRIDGE_RSA_FINGERPRINT"
 ```
 
 `-addr`, `-nodeid` and `-cert` retain the existing example's interface. Transport
@@ -30,7 +30,7 @@ argument validation is performed by the obfs4 library. `-iatmode` defaults to 0.
 ```sh
 go run ./examples/embed/transport/meek \
   -url "$MEEK_URL" -front "$MEEK_FRONT" \
-  -fingerprint "$BRIDGE_RSA_FINGERPRINT" -guard-state ./guards.json
+  -fingerprint "$BRIDGE_RSA_FINGERPRINT"
 ```
 
 `-url` is required. Omit `-front` when not using domain fronting. The front changes
@@ -42,7 +42,7 @@ The bridge-line TCP address is not used by meek. Prefer an HTTPS endpoint.
 ```sh
 go run ./examples/embed/transport/snowflake \
   -broker "$SNOWFLAKE_BROKER_URL" -front "$SNOWFLAKE_FRONT" \
-  -ice "$SNOWFLAKE_ICE_URLS" -fingerprint "$BRIDGE_RSA_FINGERPRINT" -guard-state ./guards.json
+  -ice "$SNOWFLAKE_ICE_URLS" -fingerprint "$BRIDGE_RSA_FINGERPRINT"
 ```
 
 `-broker` defaults to the package's `snowflake.DefaultBroker`; omit the flag to
@@ -63,7 +63,7 @@ routing, use [`../snowflake`](../snowflake) instead.
 
 ```sh
 go run ./examples/embed/transport/webtunnel \
-  -url "$WEBTUNNEL_URL" -fingerprint "$BRIDGE_RSA_FINGERPRINT" -guard-state ./guards.json
+  -url "$WEBTUNNEL_URL" -fingerprint "$BRIDGE_RSA_FINGERPRINT"
 ```
 
 Use the complete HTTPS endpoint URL, including its bridge-specific path.
@@ -79,8 +79,7 @@ Optional flags:
 Each command downloads and authenticates a consensus over its transport,
 prints its flavor, and closes the client. It writes no cache and performs no
 application request. It explicitly sets `GuardDialer = nil` even if
-`embed.DefaultOptions()` supplies a direct dialer. The supplied state file must
-be exclusively owned by this process or protected by a caller-provided lock. There is no automatic fallback
+`embed.DefaultOptions()` supplies a direct dialer. There is no automatic fallback
 to another transport or direct Tor connection.
 
 Configuring only `ORDialer` does **not** route all traffic through the bridge;

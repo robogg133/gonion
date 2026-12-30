@@ -125,9 +125,10 @@ persistence or path-bias accounting:
   bound Dial contexts so callers control the visible delay.
 - The state file must be exclusively owned by the client (or protected by an
   external caller-provided lock); concurrent managers writing one file are
-  unsupported. The example applications use
-  [`examples/embed/internal/guardstate`](../../examples/embed/internal/guardstate)
-  (temp-file, sync, rename), and tests use `internal/testutil/guardfixture`.
+  unsupported. The example applications rely on the in-memory manager from
+  `DefaultOptions()` and document this recommendation inline (see
+  [`examples/embed`](../../examples/embed)); tests use
+  `internal/testutil/guardfixture`.
 - The manager implements the vendored guard specification
   (`torspec/guard-spec`) for the public-default traffic instance:
   sampling/removal by guard-position weights,

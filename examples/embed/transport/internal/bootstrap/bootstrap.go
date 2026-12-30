@@ -10,20 +10,19 @@ import (
 	"net"
 	"time"
 
-	"github.com/robogg133/gonion/examples/embed/internal/guardstate"
 	"github.com/robogg133/gonion/pkg/embed"
 )
 
-func Options(fingerprint, guardState string, dial func(context.Context) (net.Conn, error)) (embed.Options, error) {
+func Options(fingerprint string, dial func(context.Context) (net.Conn, error)) (embed.Options, error) {
 	id, err := hex.DecodeString(fingerprint)
 	if err != nil || len(id) != 20 || [20]byte(id) == [20]byte{} {
 		return embed.Options{}, fmt.Errorf("provide -fingerprint with the bridge's expected Tor RSA identity (40 hex digits, not all zero)")
 	}
 	opts := embed.DefaultOptions(context.Background())
-	opts.Guards, err = guardstate.New(context.Background(), guardState)
-	if err != nil {
-		return embed.Options{}, err
-	}
+	// HIGHLY RECOMMENDED: REPLACE Options.Guards WITH A DURABLE, CALLER-OWNED
+	// path.NewGuardManager. DefaultOptions() SUPPLIES ONLY AN IN-MEMORY MANAGER
+	// SHARED PROCESS-WIDE AND LOST ON RESTART; RESAMPLING GUARDS ON RESTART
+	// WEAKENS GUARD PERSISTENCE AND PATH-BIAS ACCOUNTING.
 	opts.BootstrapIdentity = [20]byte(id)
 	opts.ORDialer = dial
 	// Never inherit a direct traffic dialer from DefaultOptions.
@@ -31,11 +30,11 @@ func Options(fingerprint, guardState string, dial func(context.Context) (net.Con
 	return opts, nil
 }
 
-func Run(name, fingerprint, guardState string, timeout time.Duration, dial func(context.Context) (net.Conn, error)) error {
+func Run(name, fingerprint string, timeout time.Duration, dial func(context.Context) (net.Conn, error)) error {
 	if timeout <= 0 {
 		return fmt.Errorf("provide a positive -timeout")
 	}
-	opts, err := Options(fingerprint, guardState, dial)
+	opts, err := Options(fingerprint, dial)
 	if err != nil {
 		return err
 	}

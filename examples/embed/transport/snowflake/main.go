@@ -18,7 +18,6 @@ func main() {
 	front := flag.String("front", "", "optional front domain")
 	ice := flag.String("ice", "", "comma-separated STUN/TURN URLs")
 	fingerprint := flag.String("fingerprint", "", "expected Tor RSA identity (40 hex digits)")
-	state := flag.String("guard-state", "", "caller-owned persistent public-guard state file")
 	timeout := flag.Duration("timeout", 3*time.Minute, "bootstrap timeout; underlying transport work may outlive cancellation")
 	flag.Parse()
 	if *broker == "" || *ice == "" || flag.NArg() != 0 {
@@ -38,7 +37,7 @@ func main() {
 	cfg.BridgeFingerprint = *fingerprint
 	cfg.ICEAddresses = addresses
 	dial := bootstrap.LegacyDialer(func() (net.Conn, error) { return snowflake.Dial(cfg) })
-	if err := bootstrap.Run("snowflake", *fingerprint, *state, *timeout, dial); err != nil {
+	if err := bootstrap.Run("snowflake", *fingerprint, *timeout, dial); err != nil {
 		log.Fatal(err)
 	}
 }

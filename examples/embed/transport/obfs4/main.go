@@ -19,7 +19,6 @@ func main() {
 	cert := flag.String("cert", "", "obfs4 bridge certificate")
 	iatMode := flag.String("iatmode", "0", "obfs4 iat-mode")
 	fingerprint := flag.String("fingerprint", "", "expected Tor RSA identity (40 hex digits)")
-	state := flag.String("guard-state", "", "caller-owned persistent public-guard state file")
 	timeout := flag.Duration("timeout", 3*time.Minute, "bootstrap timeout")
 	flag.Parse()
 	if *addr == "" || *nodeID == "" || *cert == "" || flag.NArg() != 0 {
@@ -28,7 +27,7 @@ func main() {
 	dial := func(ctx context.Context) (net.Conn, error) {
 		return obfs4.DialContext(ctx, *addr, *nodeID, *cert, *iatMode)
 	}
-	if err := bootstrap.Run("obfs4", *fingerprint, *state, *timeout, dial); err != nil {
+	if err := bootstrap.Run("obfs4", *fingerprint, *timeout, dial); err != nil {
 		log.Fatal(err)
 	}
 }

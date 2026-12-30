@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -15,7 +14,7 @@ import (
 func TestInvalidTransportOptions(t *testing.T) {
 	for _, fingerprint := range []string{"", "0000000000000000000000000000000000000000", "Z123456789ABCDEF0123456789ABCDEF01234567"} {
 		t.Run(fingerprint, func(t *testing.T) {
-			if _, err := bootstrap.Options(fingerprint, filepath.Join(t.TempDir(), "guards.json"), nil); err == nil {
+			if _, err := bootstrap.Options(fingerprint, nil); err == nil {
 				t.Fatal("invalid configuration accepted")
 			}
 		})

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/hex"
 	"net"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -14,8 +13,7 @@ import (
 func TestBootstrapPolicy(t *testing.T) {
 	const pin = "0123456789ABCDEF0123456789ABCDEF01234567"
 	dial := bootstrap.LegacyDialer(func() (net.Conn, error) { t.Error("unexpected network attempt"); return nil, nil })
-	state := filepath.Join(t.TempDir(), "guards.json")
-	opts, err := bootstrap.Options(pin, state, dial)
+	opts, err := bootstrap.Options(pin, dial)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,10 +26,10 @@ func TestBootstrapPolicy(t *testing.T) {
 	if conn, err := opts.ORDialer(ctx); conn != nil || err != context.Canceled {
 		t.Fatalf("pre-canceled dial: %v, %v", conn, err)
 	}
-	if err := bootstrap.Run("test", pin, state, 0, dial); err == nil {
+	if err := bootstrap.Run("test", pin, 0, dial); err == nil {
 		t.Fatal("invalid timeout accepted")
 	}
-	if err := bootstrap.Run("test", "", state, time.Second, dial); err == nil {
+	if err := bootstrap.Run("test", "", time.Second, dial); err == nil {
 		t.Fatal("invalid pin accepted")
 	}
 }

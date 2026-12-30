@@ -6,35 +6,28 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"flag"
 	"io"
 	"log"
 	"sync/atomic"
 	"time"
 
-	"github.com/robogg133/gonion/examples/embed/internal/guardstate"
 	"github.com/robogg133/gonion/pkg/embed"
 )
 
 func main() {
-	state := flag.String("guard-state", "", "caller-owned persistent public-guard state file")
-	flag.Parse()
-	if err := run(*state); err != nil {
+	if err := run(); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(state string) error {
+func run() error {
 	init, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	opts := embed.DefaultOptions(init)
-	var err error
-
-	opts.Guards, err = guardstate.New(init, state)
-	if err != nil {
-		return err
-	}
-
+	// HIGHLY RECOMMENDED: REPLACE Options.Guards WITH A DURABLE, CALLER-OWNED
+	// path.NewGuardManager. DefaultOptions() SUPPLIES ONLY AN IN-MEMORY MANAGER
+	// SHARED PROCESS-WIDE AND LOST ON RESTART; RESAMPLING GUARDS ON RESTART
+	// WEAKENS GUARD PERSISTENCE AND PATH-BIAS ACCOUNTING.
 	client, err := embed.New(init, opts)
 	if err != nil {
 		return err
@@ -78,7 +71,5 @@ func run(state string) error {
 				log.Printf("copy error: %v", err)
 			}
 		}()
-
 	}
-
 }

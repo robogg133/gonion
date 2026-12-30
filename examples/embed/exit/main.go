@@ -11,29 +11,23 @@ package main
 
 import (
 	"context"
-	"flag"
 	"io"
 	"log"
 	"os"
 	"time"
 
-	"github.com/robogg133/gonion/examples/embed/internal/guardstate"
 	"github.com/robogg133/gonion/pkg/embed"
 )
 
 func main() {
-	state := flag.String("guard-state", "", "caller-owned persistent public-guard state file")
-	flag.Parse()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 
 	opts := embed.DefaultOptions(ctx)
-	var err error
-	opts.Guards, err = guardstate.New(ctx, *state)
-	if err != nil {
-		log.Fatal(err)
-	}
-
+	// HIGHLY RECOMMENDED: REPLACE Options.Guards WITH A DURABLE, CALLER-OWNED
+	// path.NewGuardManager. DefaultOptions() SUPPLIES ONLY AN IN-MEMORY MANAGER
+	// SHARED PROCESS-WIDE AND LOST ON RESTART; RESAMPLING GUARDS ON RESTART
+	// WEAKENS GUARD PERSISTENCE AND PATH-BIAS ACCOUNTING.
 	client, err := embed.New(ctx, opts)
 	if err != nil {
 		log.Fatalf("embed.New: %v", err)
