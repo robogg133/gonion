@@ -1,10 +1,6 @@
 package path
 
 import (
-	"bytes"
-	"encoding/json"
-	"fmt"
-	"io"
 	"math/big"
 
 	"github.com/robogg133/gonion/pkg/common"
@@ -29,52 +25,4 @@ func samplePublicGuard(sl *Selector, sampled map[[20]byte]bool) (*common.RouterS
 		values = append(values, v)
 	}
 	return selectRandom(&total, values)
-}
-
-// encoding/json otherwise accepts duplicate keys with last-value-wins semantics.
-func rejectDuplicateGuardFields(data []byte) error {
-	d := json.NewDecoder(bytes.NewReader(data))
-	var read func(int) error
-	read = func(depth int) error {
-		if depth > 8 {
-			return fmt.Errorf("path: guard snapshot nesting limit")
-		}
-		token, err := d.Token()
-		if err != nil {
-			return err
-		}
-		delim, ok := token.(json.Delim)
-		if !ok {
-			return nil
-		}
-		if delim != '{' && delim != '[' {
-			return fmt.Errorf("path: invalid guard snapshot delimiter")
-		}
-		seen := make(map[string]bool)
-		for d.More() {
-			if delim == '{' {
-				token, err := d.Token()
-				if err != nil {
-					return err
-				}
-				key, ok := token.(string)
-				if !ok || seen[key] {
-					return fmt.Errorf("path: duplicate guard snapshot field")
-				}
-				seen[key] = true
-			}
-			if err := read(depth + 1); err != nil {
-				return err
-			}
-		}
-		_, err = d.Token()
-		return err
-	}
-	if err := read(0); err != nil {
-		return fmt.Errorf("path: invalid guard snapshot: %w", err)
-	}
-	if _, err := d.Token(); err != io.EOF {
-		return fmt.Errorf("path: trailing guard snapshot data")
-	}
-	return nil
 }

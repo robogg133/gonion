@@ -3,9 +3,9 @@ package path
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-
+	"math"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -15,21 +15,21 @@ import (
 	"github.com/robogg133/gonion/pkg/common"
 )
 
-func guardStore(data *[]byte, saveErr *error) GuardPersistence {
+func guardStore(data **GuardSnapshot, saveErr *error) GuardPersistence {
 	return GuardPersistence{
-		Load: func(context.Context) ([]byte, error) { return bytes.Clone(*data), nil },
-		Save: func(_ context.Context, b []byte) error {
+		Load: func(context.Context) (*GuardSnapshot, error) { return cloneGuardSnapshot(*data), nil },
+		Save: func(_ context.Context, s *GuardSnapshot) error {
 			if saveErr != nil && *saveErr != nil {
 				return *saveErr
 			}
-			*data = bytes.Clone(b)
+			*data = cloneGuardSnapshot(s)
 			return nil
 		},
 	}
 }
-func newGuardFixture(t *testing.T) (*GuardManager, *common.Consensus, *[]byte) {
+func newGuardFixture(t *testing.T) (*GuardManager, *common.Consensus, **GuardSnapshot) {
 	t.Helper()
-	data := new([]byte)
+	data := new(*GuardSnapshot)
 	m, e := NewGuardManager(context.Background(), guardStore(data, nil))
 	if e != nil {
 		t.Fatal(e)
@@ -46,7 +46,7 @@ func TestGuardsDurableRestart(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if len(m.state.Guards) != 2 || len(*data) == 0 {
+	if len(m.state.Guards) != 2 || *data == nil || len((*data).Guards) == 0 {
 		t.Fatal("sample was exposed without persistence")
 	}
 	original := lease.Relay()
@@ -116,89 +116,78 @@ func TestGuardsLoadValidation(t *testing.T) {
 	}{
 		{"version", func(s *GuardSnapshot) { s.Version = 2 }},
 		{"instance", func(s *GuardSnapshot) { s.Instance = "bridge" }},
+		{"epoch-future", func(s *GuardSnapshot) { s.LastValidAfter = now.Add(time.Hour) }},
+		{"too-many-guards", func(s *GuardSnapshot) {
+			for i := 2; i <= 61; i++ {
+				s.Guards = append(s.Guards, GuardRecord{Identity: [20]byte{byte(i)}, SampledOn: now.Add(-time.Hour), SampledBy: "test", Listed: true})
+			}
+		}},
 		{"identity", func(s *GuardSnapshot) { s.Guards[0].Identity = [20]byte{} }},
 		{"duplicate", func(s *GuardSnapshot) { s.Guards = append(s.Guards, s.Guards[0]) }},
 		{"future", func(s *GuardSnapshot) { s.Guards[0].SampledOn = now.Add(time.Hour) }},
+		{"pre-epoch", func(s *GuardSnapshot) { s.Guards[0].SampledOn = time.Date(1969, 1, 1, 0, 0, 0, 0, time.UTC) }},
+		{"sampled-by", func(s *GuardSnapshot) { s.Guards[0].SampledBy = "" }},
+		{"long-sampled-by", func(s *GuardSnapshot) { s.Guards[0].SampledBy = strings.Repeat("x", 129) }},
 		{"unlisted", func(s *GuardSnapshot) { s.Guards[0].Listed = false }},
+		{"unlisted-future", func(s *GuardSnapshot) { s.Guards[0].UnlistedSince = now.Add(time.Hour) }},
 		{"confirmation", func(s *GuardSnapshot) { s.Guards[0].ConfirmedIndex = 1 }},
+		{"duplicate-confirmation", func(s *GuardSnapshot) {
+			s.Guards[0].ConfirmedIndex, s.Guards[0].ConfirmedOn = 1, now.Add(-time.Hour)
+			s.Guards = append(s.Guards, GuardRecord{Identity: [20]byte{2}, SampledOn: now.Add(-time.Hour), SampledBy: "test", Listed: true, ConfirmedIndex: 1, ConfirmedOn: now.Add(-time.Hour)})
+		}},
+		{"exhausted-confirmation", func(s *GuardSnapshot) {
+			s.Guards[0].ConfirmedIndex, s.Guards[0].ConfirmedOn = ^uint64(0), now.Add(-time.Hour)
+		}},
 		{"negative-counter", func(s *GuardSnapshot) { s.Guards[0].PathBias.UseAttempts = -1 }},
+		{"nan-counter", func(s *GuardSnapshot) { s.Guards[0].PathBias.UseAttempts = math.NaN() }},
+		{"inf-counter", func(s *GuardSnapshot) { s.Guards[0].PathBias.CircAttempts = math.Inf(1) }},
 		{"counter-order", func(s *GuardSnapshot) { s.Guards[0].PathBias.UseSuccesses = 1 }},
+		{"circ-counter-order", func(s *GuardSnapshot) { s.Guards[0].PathBias.CircSuccesses = 1 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := base
-			s.Guards = append([]GuardRecord(nil), base.Guards...)
-			tc.change(&s)
-			b, _ := json.Marshal(s)
-			if _, e := NewGuardManager(context.Background(), guardStore(&b, nil)); e == nil {
+			s := cloneGuardSnapshot(&base)
+			tc.change(s)
+			if _, e := NewGuardManager(context.Background(), guardStore(&s, nil)); e == nil {
 				t.Fatal("corrupt state accepted")
 			}
 		})
 	}
-	for _, raw := range []string{"", "{}", "null", `{"version":1,"version":1,"instance":"public-default","guards":[]}`, `{"version":1,"instance":"public-default","guards":[],"future":true}`, `{"version":1,"instance":"public-default","guards":[]} {}`} {
-		b := []byte(raw)
-		if _, e := NewGuardManager(context.Background(), guardStore(&b, nil)); e == nil {
-			t.Fatalf("invalid state accepted: %s", raw)
-		}
+	valid := cloneGuardSnapshot(&base)
+	if _, e := NewGuardManager(context.Background(), guardStore(&valid, nil)); e != nil {
+		t.Fatalf("valid snapshot rejected: %v", e)
 	}
 	if _, e := NewGuardManager(context.Background(), GuardPersistence{}); !errors.Is(e, ErrGuardPersistence) {
 		t.Fatal(e)
 	}
 	boom := errors.New("load failure")
-	if _, e := NewGuardManager(context.Background(), GuardPersistence{Load: func(context.Context) ([]byte, error) { return nil, boom }, Save: func(context.Context, []byte) error { return nil }}); !errors.Is(e, boom) {
+	if _, e := NewGuardManager(context.Background(), GuardPersistence{Load: func(context.Context) (*GuardSnapshot, error) { return nil, boom }, Save: func(context.Context, *GuardSnapshot) error { return nil }}); !errors.Is(e, boom) {
 		t.Fatal(e)
 	}
 }
 
-func TestGuardsRejectAmbiguousIdentityJSON(t *testing.T) {
-
-	base := GuardSnapshot{Version: 1, Instance: "public-default", Guards: []GuardRecord{{Identity: [20]byte{1}, SampledOn: time.Now().Add(-time.Hour), SampledBy: "test", Listed: true}}}
-	valid, err := json.Marshal(base)
+// Callbacks must not be able to mutate manager state through the snapshot
+// pointer or its Guards backing array.
+func TestGuardSnapshotIsolation(t *testing.T) {
+	now := time.Now()
+	loaded := &GuardSnapshot{Version: 1, Instance: "public-default", Guards: []GuardRecord{{Identity: [20]byte{1}, SampledOn: now.Add(-time.Hour), SampledBy: "test", Listed: true}}}
+	var retained *GuardSnapshot
+	m, err := NewGuardManager(context.Background(), GuardPersistence{
+		Load: func(context.Context) (*GuardSnapshot, error) { return loaded, nil },
+		Save: func(_ context.Context, s *GuardSnapshot) error { retained = s; return nil },
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewGuardManager(context.Background(), guardStore(&valid, nil)); err != nil {
-		t.Fatalf("legacy snapshot without epoch rejected: %v", err)
+	loaded.Guards[0].SampledBy = "mutated"
+	if m.state.Guards[0].SampledBy != "test" {
+		t.Fatal("loaded pointer shares state with manager")
 	}
-
-	prefix := `"identity":[`
-	start := strings.Index(string(valid), prefix)
-	if start < 0 {
-		t.Fatal("missing identity")
+	if err := m.save(context.Background(), m.state); err != nil {
+		t.Fatal(err)
 	}
-	end := strings.Index(string(valid)[start:], "]") + start + 1
-	for _, tc := range []struct{ name, identity string }{
-		{"short", `[1]`}, {"long", `[` + strings.Repeat(`1,`, 20) + `1]`},
-		{"null", `null`}, {"string", `"AAAAAAAAAAAAAAAAAAAA"`},
-		{"float", `[` + strings.Repeat(`1,`, 19) + `1.0]`},
-		{"negative", `[` + strings.Repeat(`1,`, 19) + `-1]`},
-		{"bool", `[` + strings.Repeat(`1,`, 19) + `true]`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			b := []byte(string(valid[:start+len(prefix)-1]) + tc.identity + string(valid[end:]))
-			if _, err := NewGuardManager(context.Background(), guardStore(&b, nil)); err == nil {
-				t.Fatal("accepted malformed identity")
-			}
-		})
-	}
-	for _, alias := range []string{`"Identity"`, `"IDENTITY"`, `"Version"`, `"Path_Bias"`, `"Use_Attempts"`} {
-		b := []byte(strings.Replace(string(valid), `"identity"`, alias, 1))
-		if alias == `"Version"` {
-			b = []byte(strings.Replace(string(valid), `"version"`, alias, 1))
-		}
-		if alias == `"Path_Bias"` {
-			b = []byte(strings.Replace(string(valid), `"path_bias"`, alias, 1))
-		}
-		if alias == `"Use_Attempts"` {
-			b = []byte(strings.Replace(string(valid), `"use_attempts"`, alias, 1))
-		}
-		if _, err := NewGuardManager(context.Background(), guardStore(&b, nil)); err == nil {
-			t.Fatalf("accepted alias %s", alias)
-		}
-	}
-	alias := strings.Replace(string(valid), `"identity":`, `"Identity":[1],"identity":`, 1)
-	b := []byte(alias)
-	if _, err := NewGuardManager(context.Background(), guardStore(&b, nil)); err == nil {
-		t.Fatal("accepted duplicate alias")
+	retained.Guards[0].SampledBy = "mutated"
+	if m.state.Guards[0].SampledBy != "test" {
+		t.Fatal("saved pointer shares state with manager")
 	}
 }
 
@@ -237,7 +226,7 @@ func TestGuardConsensusEpochRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	lease.Close()
-	saved := bytes.Clone(*data)
+	saved := cloneGuardSnapshot(*data)
 	if m.state.LastValidAfter.IsZero() {
 		t.Fatal("missing persisted consensus epoch")
 	}
@@ -251,7 +240,7 @@ func TestGuardConsensusEpochRollback(t *testing.T) {
 		if l, e := manager.Select(ctx, old, nil); l != nil || e == nil {
 			t.Fatalf("older consensus accepted: %v", e)
 		}
-		if !bytes.Equal(saved, *data) {
+		if !reflect.DeepEqual(saved, *data) {
 			t.Fatal("rollback changed persisted history")
 		}
 		if l, e := manager.Select(ctx, newer, nil); e != nil {
@@ -262,11 +251,8 @@ func TestGuardConsensusEpochRollback(t *testing.T) {
 	}
 	future := m.state
 	future.LastValidAfter = time.Now().Add(time.Hour)
-	b, err := json.Marshal(future)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := NewGuardManager(ctx, guardStore(&b, nil)); err == nil {
+	f := cloneGuardSnapshot(&future)
+	if _, err := NewGuardManager(ctx, guardStore(&f, nil)); err == nil {
 		t.Fatal("accepted future directory epoch")
 	}
 }
@@ -278,7 +264,7 @@ func TestGuardsFailedSavePoisonsManager(t *testing.T) {
 	if lease, e := m.Select(context.Background(), cns, nil); lease != nil || !errors.Is(e, boom) {
 		t.Fatalf("selection exposed on failed save: %v", e)
 	}
-	if len(m.state.Guards) != 0 || len(*data) != 0 {
+	if len(m.state.Guards) != 0 || *data != nil {
 		t.Fatal("failed transaction published")
 	}
 	boom = nil
@@ -294,7 +280,7 @@ func TestGuardsFailedConfirmationNotExposed(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer l.Close()
-	saved := bytes.Clone(*data)
+	saved := cloneGuardSnapshot(*data)
 	boom := errors.New("confirmation save failed")
 	m.persistence = guardStore(data, &boom)
 	if e = l.Succeeded(context.Background()); !errors.Is(e, boom) {
@@ -303,7 +289,7 @@ func TestGuardsFailedConfirmationNotExposed(t *testing.T) {
 	if e = l.Wait(context.Background()); e == nil {
 		t.Fatal("uncommitted confirmation became usable")
 	}
-	if !bytes.Equal(saved, *data) || m.record(l.identity).ConfirmedIndex != 0 {
+	if !reflect.DeepEqual(saved, *data) || m.record(l.identity).ConfirmedIndex != 0 {
 		t.Fatal("failed confirmation published")
 	}
 }
@@ -379,9 +365,8 @@ func TestGuardsRestrictionAndTrust(t *testing.T) {
 func TestGuardsConcurrentConfirmation(t *testing.T) {
 	m, cns, data := newGuardFixture(t)
 	var wg sync.WaitGroup
-	for i := 0; i < 32; i++ {
-		wg.Add(1)
-		go func() {
+	for range 32 {
+		wg.Go(func() {
 			defer wg.Done()
 			l, e := m.Select(context.Background(), cns, nil)
 			if e != nil {
@@ -396,13 +381,13 @@ func TestGuardsConcurrentConfirmation(t *testing.T) {
 			if e = l.Wait(context.Background()); e != nil {
 				t.Error(e)
 			}
-		}()
+		})
 	}
 	wg.Wait()
-	var s GuardSnapshot
-	if e := decodeGuards(*data, &s, time.Now()); e != nil {
+	if e := validateGuards(*data, time.Now()); e != nil {
 		t.Fatal(e)
 	}
+	s := **data
 	confirmed := 0
 	for _, g := range s.Guards {
 		if g.ConfirmedIndex != 0 {
@@ -507,15 +492,14 @@ func TestPathBiasCountersPersist(t *testing.T) {
 		t.Fatal(e)
 	}
 	// A usage success may only be persisted while its attempt is already
-	// durable: decodeGuards rejects successes above attempts.
+	// durable: validateGuards rejects successes above attempts.
 	if e = l.PathBiasCircuitClosed(PathBiasUseSuccess); e != nil {
 		t.Fatal(e)
 	}
-	var s GuardSnapshot
-	if e = decodeGuards(*data, &s, m.now()); e != nil {
+	if e = validateGuards(*data, m.now()); e != nil {
 		t.Fatal(e)
 	}
-	for _, g := range s.Guards {
+	for _, g := range (*data).Guards {
 		if g.Identity != l.identity {
 			continue
 		}
@@ -540,7 +524,7 @@ func TestPathBiasEventsCountOncePerCircuit(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer l.Close()
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		if e = l.PathBiasBuildSucceeded(); e != nil {
 			t.Fatal(e)
 		}
@@ -574,7 +558,7 @@ func TestPathBiasExpiredGuardSkipsAccounting(t *testing.T) {
 	m.mu.Lock()
 	m.state.Guards = nil
 	m.mu.Unlock()
-	saved := bytes.Clone(*data)
+	saved := cloneGuardSnapshot(*data)
 	for _, call := range []func(l *GuardLease) error{
 		func(l *GuardLease) error { return l.PathBiasBuildSucceeded() },
 		func(l *GuardLease) error { return l.PathBiasUseAttempted() },
@@ -584,7 +568,7 @@ func TestPathBiasExpiredGuardSkipsAccounting(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	if !bytes.Equal(saved, *data) {
+	if !reflect.DeepEqual(saved, *data) {
 		t.Fatal("expired guard accounting rewrote persisted state")
 	}
 }
@@ -598,7 +582,8 @@ func TestPathBiasFailedSavePoisonsAccounting(t *testing.T) {
 	defer l.Close()
 	boom := errors.New("disk full")
 	failure := &boom
-	m.persistence = guardStore(&[]byte{}, failure)
+	var empty *GuardSnapshot
+	m.persistence = guardStore(&empty, failure)
 	if e = l.PathBiasBuildSucceeded(); !errors.Is(e, boom) {
 		t.Fatal(e)
 	}
@@ -701,10 +686,7 @@ func TestPathBiasExtremeDisablesGuard(t *testing.T) {
 		}
 		// Disabled persists atomically with the triggering increment's save:
 		// one durable snapshot carries both the attempt and the disable.
-		var s GuardSnapshot
-		if err := json.Unmarshal(*data, &s); err != nil {
-			t.Fatal(err)
-		}
+		s := **data
 		persisted := GuardRecord{}
 		found := false
 		for _, g := range s.Guards {
@@ -742,10 +724,7 @@ func TestPathBiasExtremeDisablesGuard(t *testing.T) {
 		if len(*obs) != 1 || (*obs)[0].Threshold != PathBiasUseExtreme || (*obs)[0].Identity != id {
 			t.Fatalf("observations %+v, want one PathBiasUseExtreme for this guard", *obs)
 		}
-		var s GuardSnapshot
-		if err := json.Unmarshal(*data, &s); err != nil {
-			t.Fatal(err)
-		}
+		s := **data
 		persisted := GuardRecord{}
 		found := false
 		for _, g := range s.Guards {
@@ -1323,7 +1302,7 @@ func TestDisabledGuardExcludedFromSelection(t *testing.T) {
 	}
 	disableAll()
 	var fail error
-	for i := 0; i < 8 && fail == nil; i++ {
+	for range 8 {
 		l, err := m.Select(ctx, cns, nil)
 		if err != nil {
 			fail = err

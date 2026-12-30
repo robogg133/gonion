@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"math/big"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -31,20 +31,22 @@ var ErrGuardPersistence = errors.New("path: durable public guard persistence is 
 var ErrGuardPathBias = errors.New("path: pb_dropguards guard dropping is unsupported without the path-spec §7.2 END-echo probe")
 
 // GuardPersistence is separate from the directory cache. Load returns nil only
-// for a genuinely absent first-run state. Save must atomically replace and
-// durably commit the entire snapshot before returning success. Callbacks must
-// honor ctx, must not reenter the manager, and must not share this state with
-// another manager/process without external exclusive ownership. A failed Save
-// poisons the manager: reconstruct it from durable storage to recover.
+// for a genuinely absent first-run state and its snapshot is copied by the
+// manager. Save receives a snapshot that must be atomically replaced and
+// durably committed before returning success; the callback must not retain or
+// mutate it. Callbacks must honor ctx, must not reenter the manager, and must
+// not share this state with another manager/process without external exclusive
+// ownership. A failed Save poisons the manager: reconstruct it from durable
+// storage to recover.
 type GuardPersistence struct {
-	Load func(context.Context) ([]byte, error)
-	Save func(context.Context, []byte) error
+	Load func(context.Context) (*GuardSnapshot, error)
+	Save func(context.Context, *GuardSnapshot) error
 }
 
 // GuardSnapshot is a versioned public-default state. Slice order is sample
-// order; ConfirmedIndex is one-based, zero means unconfirmed. Unknown JSON
-// fields are rejected rather than silently discarded. Reachability, pending,
-// primaries and relay descriptors are deliberately not durable.
+// order; ConfirmedIndex is one-based, zero means unconfirmed. Serialization is
+// caller-owned; any loaded snapshot is strictly validated. Reachability,
+// pending, primaries and relay descriptors are deliberately not durable.
 type GuardSnapshot struct {
 	Version        int           `json:"version"`
 	Instance       string        `json:"instance"`
@@ -213,9 +215,10 @@ func NewGuardManager(ctx context.Context, p GuardPersistence) (*GuardManager, er
 	}
 	m := &GuardManager{persistence: p, state: GuardSnapshot{Version: 1, Instance: "public-default"}, runtime: make(map[[20]byte]*guardRuntime), now: time.Now}
 	if data != nil {
-		if err := decodeGuards(data, &m.state, m.now()); err != nil {
+		if err := validateGuards(data, m.now()); err != nil {
 			return nil, err
 		}
+		m.state = *cloneGuardSnapshot(data)
 	}
 	for _, g := range m.state.Guards {
 		m.runtime[g.Identity] = &guardRuntime{}
@@ -223,79 +226,18 @@ func NewGuardManager(ctx context.Context, p GuardPersistence) (*GuardManager, er
 	return m, nil
 }
 
-func decodeGuards(data []byte, state *GuardSnapshot, now time.Time) error {
-	if len(data) == 0 || len(data) > 1<<20 {
-		return fmt.Errorf("path: invalid guard snapshot length")
+func cloneGuardSnapshot(s *GuardSnapshot) *GuardSnapshot {
+	if s == nil {
+		return nil
 	}
-	if err := rejectDuplicateGuardFields(data); err != nil {
-		return err
-	}
-	// Reject unknown fields rather than losing future guard history.
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
-		return fmt.Errorf("path: invalid guard snapshot: %w", err)
-	}
-	for k := range fields {
-		if k != "version" && k != "instance" && k != "guards" && k != "last_valid_after" {
-			return fmt.Errorf("path: unknown guard snapshot field %q", k)
-		}
-	}
-	for _, key := range []string{"version", "instance", "guards"} {
-		if _, ok := fields[key]; !ok {
-			return fmt.Errorf("path: missing guard snapshot field %q", key)
-		}
-	}
-	// Struct decoding matches names case-insensitively and pads or truncates
-	// fixed arrays. Validate the persisted security identity before decoding.
-	var records []json.RawMessage
-	if err := json.Unmarshal(fields["guards"], &records); err != nil || records == nil {
-		return fmt.Errorf("path: invalid guard records")
-	}
-	if len(records) > 60 {
-		return fmt.Errorf("path: too many guard records")
-	}
-	for _, raw := range records {
-		var record map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &record); err != nil || record == nil {
-			return fmt.Errorf("path: invalid guard record")
-		}
-		for key := range record {
-			switch key {
-			case "identity", "sampled_on", "sampled_by", "listed", "unlisted_since", "confirmed_on", "confirmed_index", "path_bias":
-			default:
-				return fmt.Errorf("path: unknown guard record field %q", key)
-			}
-		}
-		var identity []json.RawMessage
-		if err := json.Unmarshal(record["identity"], &identity); err != nil || len(identity) != 20 {
-			return fmt.Errorf("path: invalid guard identity length or type")
-		}
-		for _, element := range identity {
-			var value uint8
-			if err := json.Unmarshal(element, &value); err != nil || len(element) == 0 || element[0] < '0' || element[0] > '9' {
-				return fmt.Errorf("path: invalid guard identity byte")
-			}
-		}
-		if bias, ok := record["path_bias"]; ok {
-			var counters map[string]json.RawMessage
-			if err := json.Unmarshal(bias, &counters); err != nil || counters == nil {
-				return fmt.Errorf("path: invalid guard path-bias state")
-			}
-			for key := range counters {
-				switch key {
-				case "use_attempts", "use_successes", "circ_attempts", "circ_successes", "successful_circuits_closed", "collapsed_circuits", "unusable_circuits", "timeouts", "disabled":
-				default:
-					return fmt.Errorf("path: unknown path-bias field %q", key)
-				}
-			}
-		}
-	}
-	*state = GuardSnapshot{}
-	// DisallowUnknownFields also checks nested records.
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(state); err != nil {
-		return fmt.Errorf("path: invalid guard snapshot: %w", err)
+	c := *s
+	c.Guards = append([]GuardRecord(nil), s.Guards...)
+	return &c
+}
+
+func validateGuards(state *GuardSnapshot, now time.Time) error {
+	if state == nil {
+		return fmt.Errorf("path: invalid guard snapshot")
 	}
 	if state.Version != 1 || state.Instance != "public-default" || len(state.Guards) > 60 || state.LastValidAfter.After(now) {
 		return fmt.Errorf("path: unsupported guard snapshot")
@@ -332,15 +274,12 @@ func decodeGuards(data []byte, state *GuardSnapshot, now time.Time) error {
 }
 
 func (m *GuardManager) save(ctx context.Context, next GuardSnapshot) error {
-	data, err := json.Marshal(next)
-	if err == nil {
-		err = m.persistence.Save(ctx, data)
-	}
+	err := m.persistence.Save(ctx, &next)
 	if err != nil {
 		m.failure = fmt.Errorf("path: persist guards (manager disabled): %w", err)
 		return m.failure
 	}
-	m.state = next
+	m.state = *cloneGuardSnapshot(&next)
 	return nil
 }
 func (m *GuardManager) record(id [20]byte) *GuardRecord {
@@ -369,12 +308,7 @@ func (m *GuardManager) filtered(id [20]byte) bool {
 	return g != nil && g.Listed && !g.PathBias.Disabled && r != nil && guardValideFunc(*r) && r.StatusFlags[common.FLAG_RUNNING] && r.StatusFlags[common.FLAG_VALID]
 }
 func containsGuard(ids [][20]byte, id [20]byte) bool {
-	for _, v := range ids {
-		if v == id {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(ids, id)
 }
 func (m *GuardManager) preference() [][20]byte {
 	ids := make([][20]byte, 0, len(m.state.Guards))
@@ -643,7 +577,7 @@ func (m *GuardManager) Select(ctx context.Context, cns *common.Consensus, tail *
 		}
 	}
 	now := m.now()
-	for pass := 0; pass < 2; pass++ {
+	for range 2 {
 		chosen, primary := m.chooseGuard(target)
 		if chosen != [20]byte{} {
 			rt := m.runtime[chosen]

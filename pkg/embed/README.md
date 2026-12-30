@@ -108,13 +108,16 @@ persistence or path-bias accounting:
   selected guard through this same manager; there is no stateless/random
   guard fallback. Bridge mode does not consult or require this manager
   (a pinned bridge is a separate policy; see [Fixed bridges](#fixed-bridges)).
-- `Load(ctx)` returning `(nil, nil)` means a genuine first run and the manager
-  samples its initial guard set. Any non-nil state is validated strictly —
-  version/instance, bounded size, unique identities, duplicate-field and
-  unknown-field JSON rejection, confirmation and path-bias consistency — and
-  malformed state fails construction; no circuit can start from corrupt state.
-- `Save(ctx, state)` must atomically replace and durably commit the whole
-  snapshot before returning success. The caller owns the storage; Gonion never
+- `Load(ctx)` returns `*path.GuardSnapshot`; `(nil, nil)` means a genuine first
+  run and the manager samples its initial guard set. Any non-nil state is
+  validated strictly — version/instance, bounded size, unique identities,
+  confirmation and path-bias consistency — and malformed state fails
+  construction; no circuit can start from corrupt state. The caller owns
+  serialization and should reject duplicate or unknown JSON fields when
+  decoding stored snapshots.
+- `Save(ctx, state)` receives `*path.GuardSnapshot` and must atomically replace
+  and durably commit the whole snapshot before returning success, without
+  retaining or mutating the pointer. The caller owns the storage; Gonion never
   writes a file on its own. A failed save poisons the manager: it fails closed
   from then on, and recovery is a new manager reconstructed from durable
   storage.

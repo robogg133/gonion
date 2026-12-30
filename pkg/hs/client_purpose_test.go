@@ -1,9 +1,7 @@
 package hs
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"net"
 	"sync"
 	"testing"
@@ -52,12 +50,23 @@ func (b *purposeWiringBuilder) BuildPath(_ uint32, _ []*common.RouterStatus) (ca
 func TestBuildCircuitWithRetrySkipsClientIntroCounters(t *testing.T) {
 	cns := testutil.Consensus(t, time.Now())
 	var mu sync.Mutex
-	var raw []byte
+	var raw *path.GuardSnapshot
 	m, err := path.NewGuardManager(context.Background(), path.GuardPersistence{
-		Load: func(context.Context) ([]byte, error) { return bytes.Clone(raw), nil },
-		Save: func(_ context.Context, data []byte) error {
+		Load: func(context.Context) (*path.GuardSnapshot, error) {
 			mu.Lock()
-			raw = bytes.Clone(data)
+			defer mu.Unlock()
+			if raw == nil {
+				return nil, nil
+			}
+			c := *raw
+			c.Guards = append([]path.GuardRecord(nil), raw.Guards...)
+			return &c, nil
+		},
+		Save: func(_ context.Context, data *path.GuardSnapshot) error {
+			mu.Lock()
+			c := *data
+			c.Guards = append([]path.GuardRecord(nil), data.Guards...)
+			raw = &c
 			mu.Unlock()
 			return nil
 		},
@@ -72,14 +81,14 @@ func TestBuildCircuitWithRetrySkipsClientIntroCounters(t *testing.T) {
 		t.Fatalf("build: %v", err)
 	}
 	mu.Lock()
-	data := bytes.Clone(raw)
-	mu.Unlock()
-	if len(data) == 0 {
-		t.Fatal("guard state was never persisted")
-	}
 	var snap path.GuardSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
-		t.Fatal(err)
+	if raw != nil {
+		snap = *raw
+		snap.Guards = append([]path.GuardRecord(nil), raw.Guards...)
+	}
+	mu.Unlock()
+	if snap.Version == 0 || len(snap.Guards) == 0 {
+		t.Fatal("guard state was never persisted")
 	}
 	for _, g := range snap.Guards {
 		if g.Identity == tail.NodeID && g.PathBias != (path.GuardPathBias{}) {

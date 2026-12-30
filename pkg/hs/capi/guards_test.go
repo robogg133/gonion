@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	"encoding/json"
 	"errors"
 	"net"
 	"strings"
@@ -82,16 +81,25 @@ func (b *guardTestBuilder) BuildPath(_ uint32, relays []*common.RouterStatus) (C
 	return b.circ, nil
 }
 
+func cloneGuardSnapshot(s *path.GuardSnapshot) *path.GuardSnapshot {
+	if s == nil {
+		return nil
+	}
+	c := *s
+	c.Guards = append([]path.GuardRecord(nil), s.Guards...)
+	return &c
+}
+
 func testGuardManager(t *testing.T, onSave func(int)) (*path.GuardManager, func() path.GuardSnapshot) {
 	t.Helper()
 	var mu sync.Mutex
-	var raw []byte
+	var raw *path.GuardSnapshot
 	saves := 0
 	m, err := path.NewGuardManager(context.Background(), path.GuardPersistence{
-		Load: func(context.Context) ([]byte, error) { mu.Lock(); defer mu.Unlock(); return bytes.Clone(raw), nil },
-		Save: func(_ context.Context, b []byte) error {
+		Load: func(context.Context) (*path.GuardSnapshot, error) { mu.Lock(); defer mu.Unlock(); return cloneGuardSnapshot(raw), nil },
+		Save: func(_ context.Context, b *path.GuardSnapshot) error {
 			mu.Lock()
-			raw = bytes.Clone(b)
+			raw = cloneGuardSnapshot(b)
 			saves++
 			n := saves
 			mu.Unlock()
@@ -109,11 +117,10 @@ func testGuardManager(t *testing.T, onSave func(int)) (*path.GuardManager, func(
 	snap := func() path.GuardSnapshot {
 		mu.Lock()
 		defer mu.Unlock()
-		var s path.GuardSnapshot
-		if err := json.Unmarshal(raw, &s); err != nil {
-			t.Errorf("path: decoding persisted guard snapshot: %v", err)
+		if raw == nil {
+			return path.GuardSnapshot{}
 		}
-		return s
+		return *cloneGuardSnapshot(raw)
 	}
 	return m, snap
 }
@@ -551,13 +558,13 @@ func TestPathBiasCloseEventLostOnFailedSave(t *testing.T) {
 	life, cancel := context.WithCancel(context.Background())
 	c := &guardTestCircuit{ctx: life, cancel: cancel}
 	var mu sync.Mutex
-	var raw []byte
+	var raw *path.GuardSnapshot
 	saves := 0
 	m, err := path.NewGuardManager(context.Background(), path.GuardPersistence{
-		Load: func(context.Context) ([]byte, error) {
-			return bytes.Clone(raw), nil
+		Load: func(context.Context) (*path.GuardSnapshot, error) {
+			return cloneGuardSnapshot(raw), nil
 		},
-		Save: func(_ context.Context, data []byte) error {
+		Save: func(_ context.Context, data *path.GuardSnapshot) error {
 			mu.Lock()
 			defer mu.Unlock()
 			saves++
@@ -566,7 +573,7 @@ func TestPathBiasCloseEventLostOnFailedSave(t *testing.T) {
 				// later attempts are not retried by accounting.
 				return errors.New("disk full")
 			}
-			raw = bytes.Clone(data)
+			raw = cloneGuardSnapshot(data)
 			return nil
 		},
 	})
@@ -584,11 +591,10 @@ func TestPathBiasCloseEventLostOnFailedSave(t *testing.T) {
 	mu.Lock()
 	saved := saves
 	var s path.GuardSnapshot
-	err = json.Unmarshal(raw, &s)
-	mu.Unlock()
-	if err != nil {
-		t.Fatal(err)
+	if raw != nil {
+		s = *cloneGuardSnapshot(raw)
 	}
+	mu.Unlock()
 	if saved != 4 {
 		t.Fatalf("unexpected durable save attempts %d", saved)
 	}
