@@ -367,7 +367,6 @@ func TestGuardsConcurrentConfirmation(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 32 {
 		wg.Go(func() {
-			defer wg.Done()
 			l, e := m.Select(context.Background(), cns, nil)
 			if e != nil {
 				t.Error(e)
