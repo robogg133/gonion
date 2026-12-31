@@ -1,7 +1,6 @@
 package path
 
 import (
-	"bytes"
 	"context"
 	"testing"
 	"time"
@@ -66,15 +65,15 @@ func BenchmarkSelectHSRelayIntro(b *testing.B) {
 }
 
 // GuardManager selection against durable in-memory persistence. Each iteration
-// selects and closes a lease; persistence callbacks clone via bytes.Clone to
+// selects and closes a lease; persistence callbacks clone the snapshot to
 // reflect the durable-snapshot contract without touching disk.
 func BenchmarkGuardManagerSelect(b *testing.B) {
 	cns := trustedBenchConsensus(b)
-	var stored []byte
+	var stored *GuardSnapshot
 	persist := GuardPersistence{
-		Load: func(context.Context) ([]byte, error) { return bytes.Clone(stored), nil },
-		Save: func(_ context.Context, data []byte) error {
-			stored = bytes.Clone(data)
+		Load: func(context.Context) (*GuardSnapshot, error) { return cloneGuardSnapshot(stored), nil },
+		Save: func(_ context.Context, s *GuardSnapshot) error {
+			stored = cloneGuardSnapshot(s)
 			return nil
 		},
 	}

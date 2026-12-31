@@ -46,10 +46,8 @@ func (s *stubCirc) NewStream(target string, hopDest int) (capi.Stream, error) {
 func (s *stubCirc) SendHSControl(cell relay.Cell) error { return nil }
 func (s *stubCirc) SetHSControl(ch chan relay.Cell)     {}
 func (s *stubCirc) RecvHSControl(ctx context.Context) (relay.Cell, error) {
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
+	<-ctx.Done()
+	return nil, ctx.Err()
 }
 func (s *stubCirc) AppendE2EHop(Kf, Kb, Df, Db []byte) error { return nil }
 func (s *stubCirc) Close() error {
@@ -63,10 +61,8 @@ type stubStream struct{}
 
 func (s *stubStream) SendCell(cell relay.Cell) error { return nil }
 func (s *stubStream) Recv(ctx context.Context) (relay.Cell, error) {
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
+	<-ctx.Done()
+	return nil, ctx.Err()
 }
 func (s *stubStream) Conn() net.Conn { return &nopConn{} }
 func (s *stubStream) Free() error    { return nil }

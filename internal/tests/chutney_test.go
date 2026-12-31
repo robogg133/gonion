@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -253,18 +254,29 @@ func fileRevision(name string) func(context.Context, [32]byte) (uint64, error) {
 // caller-owned public-guard state.
 func fileGuards(name string) (*path.GuardManager, error) {
 	return path.NewGuardManager(context.Background(), path.GuardPersistence{
-		Load: func(ctx context.Context) ([]byte, error) {
+		Load: func(ctx context.Context) (*path.GuardSnapshot, error) {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
 			data, err := os.ReadFile(name)
-			if err != nil && os.IsNotExist(err) {
-				return nil, nil
+			if err != nil {
+				if os.IsNotExist(err) {
+					return nil, nil
+				}
+				return nil, err
 			}
-			return data, err
+			var s path.GuardSnapshot
+			if err := json.Unmarshal(data, &s); err != nil {
+				return nil, err
+			}
+			return &s, nil
 		},
-		Save: func(ctx context.Context, data []byte) error {
+		Save: func(ctx context.Context, s *path.GuardSnapshot) error {
 			if err := ctx.Err(); err != nil {
+				return err
+			}
+			data, err := json.Marshal(s)
+			if err != nil {
 				return err
 			}
 			file, err := os.CreateTemp(filepath.Dir(name), ".gonion-guards-*")
