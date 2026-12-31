@@ -96,7 +96,11 @@ func testGuardManager(t *testing.T, onSave func(int)) (*path.GuardManager, func(
 	var raw *path.GuardSnapshot
 	saves := 0
 	m, err := path.NewGuardManager(context.Background(), path.GuardPersistence{
-		Load: func(context.Context) (*path.GuardSnapshot, error) { mu.Lock(); defer mu.Unlock(); return cloneGuardSnapshot(raw), nil },
+		Load: func(context.Context) (*path.GuardSnapshot, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			return cloneGuardSnapshot(raw), nil
+		},
 		Save: func(_ context.Context, b *path.GuardSnapshot) error {
 			mu.Lock()
 			raw = cloneGuardSnapshot(b)
